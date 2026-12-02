@@ -22,17 +22,19 @@ export class N8nConnector implements IPlatformConnector<N8nConfig> {
   public readonly protocol = 'Outbound Webhooks + Inbound Action Runner';
   public readonly supportedOperations = ['test_ping', 'inbound_action', 'dispatch_event'];
 
-  public async testConnection(config?: Partial<N8nConfig>): Promise<ConnectionTestResult> {
+  public async testConnection(config?: Partial<N8nConfig> & { baseUrl?: string; skipSslVerify?: boolean }): Promise<ConnectionTestResult> {
     const current = IntegrationsConfigStore.loadConfig();
     const cfg = { ...current.n8n, ...(config || {}) };
-    if (!cfg.webhookUrl) {
-      return { success: false, message: 'Falta la URL del Webhook de n8n.' };
+    const apiBaseUrl = (cfg as any).baseUrl?.replace(/\/$/, '');
+    if (!cfg.webhookUrl && !apiBaseUrl) {
+      return { success: false, message: 'Falta la URL del Webhook o instancia de n8n.' };
     }
 
+    const targetUrl = cfg.webhookUrl || `${apiBaseUrl}/api/v1/workflows?limit=1`;
     try {
-      new URL(cfg.webhookUrl);
+      new URL(targetUrl);
     } catch {
-      return { success: false, message: 'La URL del Webhook de n8n no es válida.' };
+      return { success: false, message: 'La URL de n8n no es válida.' };
     }
 
     const pingPayload = {
@@ -42,21 +44,41 @@ export class N8nConnector implements IPlatformConnector<N8nConfig> {
       message: 'Prueba de enlace bidireccional desde DAMA-CRM hacia n8n',
     };
 
-    await IntegrationHttpClient.request({
-      url: cfg.webhookUrl,
-      method: 'POST',
-      headers: cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}`, 'X-API-Key': cfg.apiKey } : {},
-      body: pingPayload,
+    const headers: Record<string, string> = {};
+    if (cfg.apiKey) {
+      headers['X-N8N-API-KEY'] = cfg.apiKey;
+      headers['Authorization'] = `Bearer ${cfg.apiKey}`;
+    }
+
+    const res = await IntegrationHttpClient.request({
+      url: targetUrl,
+      method: cfg.webhookUrl ? 'POST' : 'GET',
+      headers,
+      body: cfg.webhookUrl ? pingPayload : undefined,
+      timeoutMs: 6000,
+      skipSslVerify: Boolean((config as any)?.skipSslVerify),
     });
 
+    if (res.offlineFallback || !res.ok) {
+      const errMsg = res.offlineFallback
+        ? `No se pudo contactar con n8n en ${targetUrl} (${res.rawBody})`
+        : `n8n rechazó la conexión en ${targetUrl} (HTTP ${res.statusCode})`;
+      current.n8n.status = 'error';
+      current.n8n.lastError = errMsg;
+      IntegrationsConfigStore.saveConfig(current);
+      return { success: false, latencyMs: res.latencyMs, message: errMsg };
+    }
+
     current.n8n.status = 'connected';
+    current.n8n.enabled = true;
     current.n8n.lastTriggerAt = new Date().toISOString();
     current.n8n.lastError = undefined;
     IntegrationsConfigStore.saveConfig(current);
 
     return {
       success: true,
-      message: `Webhook de n8n verificado y notificado correctamente en ${cfg.webhookUrl}`,
+      latencyMs: res.latencyMs,
+      message: `Instancia n8n verificada correctamente en ${targetUrl} (HTTP ${res.statusCode})`,
       details: {
         subscribedEvents: cfg.subscribedEvents,
         lastTriggerAt: current.n8n.lastTriggerAt,
@@ -202,12 +224,34 @@ export class StripeConnector implements IPlatformConnector<StripeConfig> {
   public async testConnection(config?: Partial<StripeConfig>): Promise<ConnectionTestResult> {
     const current = IntegrationsConfigStore.loadConfig();
     const cfg = { ...(current.stripe || {}), ...(config || {}) };
-    const hasKey = cfg.secretKey || cfg.hasSecretKey;
-    if (!hasKey) {
+    const secretKey = cfg.secretKey;
+    if (!secretKey && !cfg.hasSecretKey) {
       return {
         success: false,
         message: 'Falta la Clave Secreta de Stripe (sk_live_... o sk_test_...).',
       };
+    }
+    if (!secretKey) {
+      return {
+        success: false,
+        message: 'Introduce la Secret Key de Stripe para realizar la verificación real.',
+      };
+    }
+
+    const res = await IntegrationHttpClient.request<{ id?: string; business_profile?: { name?: string }; country?: string }>({
+      url: 'https://api.stripe.com/v1/account',
+      method: 'GET',
+      headers: { Authorization: `Bearer ${secretKey}` },
+      timeoutMs: 5000,
+    });
+
+    if (res.offlineFallback || !res.ok) {
+      const errMsg = res.offlineFallback
+        ? `No se pudo contactar con Stripe API (${res.rawBody})`
+        : `Stripe API rechazó la Secret Key (HTTP ${res.statusCode})`;
+      current.stripe = { ...current.stripe!, ...cfg, status: 'error', lastError: errMsg };
+      IntegrationsConfigStore.saveConfig(current);
+      return { success: false, latencyMs: res.latencyMs, message: errMsg };
     }
 
     current.stripe = {
@@ -216,15 +260,18 @@ export class StripeConnector implements IPlatformConnector<StripeConfig> {
       status: 'connected',
       enabled: true,
       lastSyncAt: new Date().toISOString(),
+      lastError: undefined,
     };
     IntegrationsConfigStore.saveConfig(current);
 
     return {
       success: true,
-      message: 'Conexión con Stripe API verificada correctamente (Modo Seguro TLS 1.3)',
+      latencyMs: res.latencyMs,
+      message: `Conexión real verificada con Stripe (${res.data?.business_profile?.name || res.data?.id || 'Account OK'})`,
       details: {
-        apiEndpoint: 'https://api.stripe.com/v1',
-        capabilities: ['Checkout Sessions', 'Payment Intents', 'Webhooks 3D-Secure', 'SEPA'],
+        apiEndpoint: 'https://api.stripe.com/v1/account',
+        accountId: res.data?.id,
+        country: res.data?.country,
       },
     };
   }
@@ -336,18 +383,37 @@ export class ZapierConnector implements IPlatformConnector<ZapierConfig> {
       return { success: false, message: 'La URL de Zapier no tiene un formato válido.' };
     }
 
+    const res = await IntegrationHttpClient.request({
+      url: cfg.webhookUrl,
+      method: 'POST',
+      headers: cfg.apiKey ? { 'X-API-Key': cfg.apiKey } : {},
+      body: { event: 'crm.ping', source: 'DAMA-CRM', timestamp: new Date().toISOString() },
+      timeoutMs: 5000,
+    });
+
+    if (res.offlineFallback || !res.ok) {
+      const errMsg = res.offlineFallback
+        ? `No se pudo contactar con el webhook de Zapier (${res.rawBody})`
+        : `Zapier devolvió HTTP ${res.statusCode}`;
+      current.zapier = { ...current.zapier!, ...cfg, status: 'error', lastError: errMsg };
+      IntegrationsConfigStore.saveConfig(current);
+      return { success: false, latencyMs: res.latencyMs, message: errMsg };
+    }
+
     current.zapier = {
       ...current.zapier!,
       ...cfg,
       status: 'connected',
       enabled: true,
       lastTriggerAt: new Date().toISOString(),
+      lastError: undefined,
     };
     IntegrationsConfigStore.saveConfig(current);
 
     return {
       success: true,
-      message: 'Webhook de Zapier verificado y activo para disparadores REST.',
+      latencyMs: res.latencyMs,
+      message: `Webhook de Zapier verificado en vivo (HTTP ${res.statusCode})`,
       details: {
         webhookUrl: cfg.webhookUrl,
         supportedTriggers: ['deal.won', 'contact.created', 'invoice.paid'],
@@ -404,14 +470,36 @@ export class GoogleCalendarConnector implements IPlatformConnector<GoogleCalenda
   public readonly protocol = 'Google Calendar API v3 / CalDAV';
   public readonly supportedOperations = ['test', 'sync'];
 
-  public async testConnection(config?: Partial<GoogleCalendarConfig>): Promise<ConnectionTestResult> {
+  public async testConnection(config?: Partial<GoogleCalendarConfig> & { accessToken?: string }): Promise<ConnectionTestResult> {
     const current = IntegrationsConfigStore.loadConfig();
-    const cfg = { ...(current.google_calendar || {}), ...(config || {}) };
+    const cfg = { ...(current.google_calendar || {}), ...(config || {}) } as GoogleCalendarConfig & { accessToken?: string };
     if (!cfg.email) {
       return {
         success: false,
         message: 'Indica la cuenta de Google Calendar (email corporativo).',
       };
+    }
+    if (!cfg.accessToken) {
+      const errMsg = 'Se requiere un OAuth2 Access Token válido de Google Calendar para verificar la conexión real.';
+      current.google_calendar = { ...current.google_calendar!, ...cfg, status: 'error', lastError: errMsg };
+      IntegrationsConfigStore.saveConfig(current);
+      return { success: false, message: errMsg };
+    }
+
+    const res = await IntegrationHttpClient.request({
+      url: 'https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=1',
+      method: 'GET',
+      headers: { Authorization: `Bearer ${cfg.accessToken}` },
+      timeoutMs: 5000,
+    });
+
+    if (res.offlineFallback || !res.ok) {
+      const errMsg = res.offlineFallback
+        ? `No se pudo conectar con Google Calendar API (${res.rawBody})`
+        : `Google Calendar rechazó el token OAuth2 (HTTP ${res.statusCode})`;
+      current.google_calendar = { ...current.google_calendar!, ...cfg, status: 'error', lastError: errMsg };
+      IntegrationsConfigStore.saveConfig(current);
+      return { success: false, latencyMs: res.latencyMs, message: errMsg };
     }
 
     current.google_calendar = {
@@ -420,12 +508,14 @@ export class GoogleCalendarConnector implements IPlatformConnector<GoogleCalenda
       status: 'connected',
       enabled: true,
       lastSyncAt: new Date().toISOString(),
+      lastError: undefined,
     };
     IntegrationsConfigStore.saveConfig(current);
 
     return {
       success: true,
-      message: `Enlace sincronizado con Google Calendar para ${cfg.email}`,
+      latencyMs: res.latencyMs,
+      message: `Enlace OAuth2 real verificado con Google Calendar para ${cfg.email}`,
       details: {
         syncCapabilities: ['Eventos de reuniones', 'Timeline de actividades', 'Recordatorios'],
       },

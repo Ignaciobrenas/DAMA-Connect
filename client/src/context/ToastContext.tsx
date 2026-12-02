@@ -54,10 +54,10 @@ const toastColors = {
     bar: 'bg-amber-500',
   },
   info: {
-    bg: 'bg-white dark:bg-slate-900',
-    border: 'border-blue-200 dark:border-blue-800/60',
-    iconBg: 'bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
-    bar: 'bg-blue-500',
+    bg: 'glass-modal',
+    border: 'border-[#1E3A8A]/25 dark:border-[#60A5FA]/30',
+    iconBg: 'bg-[#1E3A8A]/12 dark:bg-[#3B82F6]/20 text-[#0F2D6B] dark:text-[#93C5FD]',
+    bar: 'bg-[#1E3A8A] dark:bg-[#60A5FA]',
   },
 };
 
@@ -154,8 +154,8 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <ToastContext.Provider value={{ showToast, success, error, warning, info, dismiss }}>
       {children}
 
-      {/* Floating Animated Toast Container with Mobile & Desktop Ergonomics */}
-      <div className="fixed top-4 right-4 left-4 sm:left-auto z-[70] flex flex-col gap-2.5 max-w-sm w-auto sm:w-full pointer-events-none">
+      {/* Floating Animated Toast Container positioned neatly below sticky Navbar */}
+      <div className="fixed top-[72px] right-4 left-4 sm:left-auto z-[70] flex flex-col gap-2.5 max-w-sm w-auto sm:w-full pointer-events-none">
         <AnimatePresence>
           {toasts.map((toast) => {
             const Icon = toastIcons[toast.type];

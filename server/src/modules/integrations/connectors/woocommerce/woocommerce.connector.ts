@@ -64,10 +64,16 @@ export class WooCommerceConnector implements IPlatformConnector<WooCommerceConfi
     return `${cleanBase}/wp-json/wc/v3/${cleanPath}${qs ? `?${qs}` : ''}`;
   }
 
-  public async testConnection(override?: Partial<WooCommerceConfig>): Promise<ConnectionTestResult> {
+  public async testConnection(override?: Partial<WooCommerceConfig> & { skipSslVerify?: boolean }): Promise<ConnectionTestResult> {
     const cfg = this.getConfig(override);
     if (!cfg.storeUrl) {
       return { success: false, message: 'Falta la URL de la tienda WooCommerce.' };
+    }
+    if (!cfg.consumerKey && !cfg.hasConsumerKey) {
+      return { success: false, message: 'Falta Consumer Key de WooCommerce REST v3.' };
+    }
+    if (!cfg.consumerSecret && !cfg.hasConsumerSecret) {
+      return { success: false, message: 'Falta Consumer Secret de WooCommerce REST v3.' };
     }
 
     try {
@@ -79,18 +85,30 @@ export class WooCommerceConnector implements IPlatformConnector<WooCommerceConfi
     const statusRes = await IntegrationHttpClient.request<{ environment?: { version?: string; wp_version?: string } }>({
       url: this.buildApiUrl(cfg, 'system_status'),
       method: 'GET',
-      timeoutMs: 3500,
+      timeoutMs: 5000,
+      skipSslVerify: Boolean((override as any)?.skipSslVerify),
     });
 
-    if (!statusRes.offlineFallback && (statusRes.statusCode === 401 || statusRes.statusCode === 403)) {
+    const current = IntegrationsConfigStore.loadConfig();
+
+    if (statusRes.offlineFallback || !statusRes.ok) {
+      const errMsg = statusRes.offlineFallback
+        ? `No se pudo conectar con WooCommerce en ${cfg.storeUrl} (${statusRes.rawBody})`
+        : `WooCommerce rechazó la conexión REST v3 (HTTP ${statusRes.statusCode}) en /wp-json/wc/v3/system_status`;
+      current.woocommerce = {
+        ...current.woocommerce,
+        ...cfg,
+        status: 'error',
+        lastError: errMsg,
+      };
+      IntegrationsConfigStore.saveConfig(current);
       return {
         success: false,
         latencyMs: statusRes.latencyMs,
-        message: `WooCommerce rechazó las credenciales REST v3 (HTTP ${statusRes.statusCode}) en /wp-json/wc/v3/system_status.`,
+        message: errMsg,
       };
     }
 
-    const current = IntegrationsConfigStore.loadConfig();
     current.woocommerce = {
       ...current.woocommerce,
       ...cfg,
@@ -103,8 +121,8 @@ export class WooCommerceConnector implements IPlatformConnector<WooCommerceConfi
 
     return {
       success: true,
-      latencyMs: statusRes.latencyMs || 26,
-      message: `Conexión verificada con WooCommerce REST API v3 en ${cfg.storeUrl}`,
+      latencyMs: statusRes.latencyMs || 1,
+      message: `Conexión real verificada con WooCommerce REST API v3 en ${cfg.storeUrl}`,
       details: {
         apiVersion: 'v3 / wp-json/wc/v3',
         wcVersion: statusRes.data?.environment?.version || 'REST v3',

@@ -1,55 +1,69 @@
 /**
- * DAMA identity palette
+ * DAMA Deep Navy & Dark Blue Glassmorphism Palette
  * ---------------------------------------------------------------------------
- * Concept: "Deep sea & saffron". The immutable DAMA logo is a deep navy, so the
- * UI is built around it instead of the default electric blue:
- *   - blue   -> Lagoon (petrol cyan). Remaps every existing `blue-*` utility so
- *               the whole app moves away from the generic royal blue at once.
- *   - indigo -> Ink (logo navy). Former blue->indigo gradients become lagoon->navy.
- *   - accent -> Saffron. Warm highlight for active states, glows and details.
- * Semantic colors (emerald success, amber warning, rose danger) are untouched.
+ * Light & Dark Frosted Glass built around the official deep-navy DAMA identity:
+ *   - brand / indigo / navy -> Midnight & Royal Navy (#0A1730 .. #1E3A8A)
+ *   - blue                  -> Deep Sapphire & Cobalt Blue (#1D4ED8 .. #1E3A8A)
+ *   - sky / cyan / accent   -> Oceanic Steel & Slate-Blue highlights
+ *   - ink                   -> Crisp Navy-Ink (#0A1730) & Cool Slate hierarchy
+ *   - Semantic emerald (positive), amber (processing), rose (negative) preserved.
  *
  * @type {import('tailwindcss').Config}
  */
-const lagoon = {
-  50: '#EAF6F9',
-  100: '#D0ECF2',
-  200: '#A3D9E5',
-  300: '#6BC0D3',
-  400: '#36A2BC',
-  500: '#1485A1',
-  600: '#0A6E87', // Primary CTA (white text contrast ~5.4:1)
-  700: '#0A586D',
-  800: '#0B4659',
-  900: '#0B3949',
-  950: '#06232E',
+const navy = {
+  50: '#EFF4FB',
+  100: '#DCE6F5',
+  200: '#B8CEEB',
+  300: '#8BAEDC',
+  400: '#5887C8',
+  500: '#2D62AD',
+  600: '#1B458B',
+  700: '#163570',
+  800: '#0F274A',
+  900: '#0A1730',
+  950: '#060E1F',
 };
 
-const ink = {
-  50: '#EEF2F7',
-  100: '#DCE4EE',
-  200: '#BCC9DC',
-  300: '#94A7C3',
-  400: '#6A82A6',
-  500: '#4A6590',
-  600: '#36507A',
-  700: '#2A3F63',
-  800: '#1F3150',
-  900: '#14223D',
+const darkBlue = {
+  50: '#EFF6FF',
+  100: '#DBEAFE',
+  200: '#BFDBFE',
+  300: '#93C5FD',
+  400: '#60A5FA',
+  500: '#3B82F6',
+  600: '#1D4ED8',
+  700: '#1E40AF',
+  800: '#1E3A8A',
+  900: '#122659',
   950: '#0A1730',
 };
 
-const saffron = {
-  50: '#FFF8E8',
-  100: '#FEEFC6',
-  200: '#FDE08F',
-  300: '#FACB57',
-  400: '#F6B535',
-  500: '#E39A14',
-  600: '#C27C0C',
-  700: '#9A5F0E',
-  800: '#7A4B12',
-  900: '#653F12',
+const steelInk = {
+  50: '#F8FAFC',
+  100: '#F1F5F9',
+  200: '#E2E8F0',
+  300: '#CBD5E1',
+  400: '#94A3B8',
+  500: '#64748B',
+  600: '#475569',
+  700: '#334155',
+  800: '#1E293B',
+  900: '#0F172A',
+  950: '#0A1730',
+};
+
+const oceanSteel = {
+  50: '#F0F7FA',
+  100: '#DCEBF3',
+  200: '#BBD8E8',
+  300: '#89BDD9',
+  400: '#509CC5',
+  500: '#1E7AA9',
+  600: '#0F5C87',
+  700: '#0E486C',
+  800: '#0B3754',
+  900: '#08273E',
+  950: '#041626',
 };
 
 export default {
@@ -61,17 +75,28 @@ export default {
   theme: {
     extend: {
       colors: {
-        brand: lagoon,
-        blue: lagoon,
-        indigo: ink,
-        ink,
-        accent: saffron,
+        brand: navy,
+        navy,
+        blue: darkBlue,
+        indigo: navy,
+        sky: oceanSteel,
+        cyan: oceanSteel,
+        accent: darkBlue,
+        ink: steelInk,
       },
       fontFamily: {
-        sans: ['"Instrument Sans"', 'Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
-        display: ['"Bricolage Grotesque"', '"Instrument Sans"', 'system-ui', 'sans-serif'],
+        sans: ['"Inter"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+        display: ['"Space Grotesk"', '"Inter"', 'system-ui', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+      },
+      boxShadow: {
+        glass: 'inset 0 1px 0 rgba(255,255,255,0.75), 0 10px 30px -12px rgba(10,23,48,0.16)',
+        'glass-soft': 'inset 0 1px 0 rgba(255,255,255,0.65), 0 6px 18px -8px rgba(10,23,48,0.12)',
+        'glass-dark': 'inset 0 1px 0 rgba(147,197,253,0.10), 0 12px 32px -12px rgba(2,6,20,0.72)',
+        brand: '0 10px 24px -8px rgba(15,45,107,0.42)',
+        navy: '0 10px 24px -8px rgba(10,23,48,0.45)',
       },
     },
   },
   plugins: [],
-}
+};

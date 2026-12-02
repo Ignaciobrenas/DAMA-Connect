@@ -396,12 +396,35 @@ describe('DAMA-CRM Core Unit Tests', () => {
       assert.strictEqual(isInvalid, false);
     });
 
-    it('should validate connector URL structures for Odoo and WooCommerce', async () => {
-      const badOdoo = await IntegrationsService.testOdoo({ url: 'not-a-valid-url', db: 'test', username: 'admin' });
+    it('should fail honestly on unreachable Odoo URLs and succeed only on genuine JSON-RPC authentication', async () => {
+      const http = require('http');
+      const badOdoo = await IntegrationsService.testOdoo({ url: 'not-a-valid-url', db: 'test', username: 'admin', password: 'pw' });
       assert.strictEqual(badOdoo.success, false);
 
-      const goodOdoo = await IntegrationsService.testOdoo({ url: 'https://demo.odoo.com', db: 'odoo_demo', username: 'admin' });
-      assert.strictEqual(goodOdoo.success, true);
+      const unreachableOdoo = await IntegrationsService.testOdoo({ url: 'http://127.0.0.1:1', db: 'odoo_demo', username: 'admin', password: 'pw' });
+      assert.strictEqual(unreachableOdoo.success, false);
+
+      const server = http.createServer((req: any, res: any) => {
+        let body = '';
+        req.on('data', (chunk: any) => { body += chunk; });
+        req.on('end', () => {
+          const parsed = JSON.parse(body || '{}');
+          const pwd = parsed?.params?.args?.[2];
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: parsed.id, result: pwd === 'valid-secret' ? 7 : false }));
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const port = (server.address() as any).port;
+        const rejectedOdoo = await IntegrationsService.testOdoo({ url: `http://127.0.0.1:${port}`, db: 'odoo_demo', username: 'admin', password: 'wrong' });
+        assert.strictEqual(rejectedOdoo.success, false);
+
+        const liveOdoo = await IntegrationsService.testOdoo({ url: `http://127.0.0.1:${port}`, db: 'odoo_demo', username: 'admin', password: 'valid-secret' });
+        assert.strictEqual(liveOdoo.success, true);
+      } finally {
+        server.close();
+      }
     });
 
     it('should provide full third party integrations catalog structure for /api/integraciones-de-terceros', () => {
@@ -457,14 +480,42 @@ describe('DAMA-CRM Core Unit Tests', () => {
       assert.strictEqual(zapierRes.handled, true);
     });
 
-    it('should test and validate OpenCart connector configuration', async () => {
-      const testRes = await IntegrationsService.testOpenCart({
-        storeUrl: 'https://demo.opencart.com',
+    it('should test OpenCart connector honestly against live API login and reject failed auth', async () => {
+      const http = require('http');
+      const unreachable = await IntegrationsService.testOpenCart({
+        storeUrl: 'http://127.0.0.1:1',
         apiUsername: 'admin_oc',
         apiKey: 'oc_test_key_123',
       });
-      assert.strictEqual(testRes.success, true);
-      assert.ok(testRes.message.includes('OpenCart'));
+      assert.strictEqual(unreachable.success, false);
+
+      const server = http.createServer((req: any, res: any) => {
+        let body = '';
+        req.on('data', (chunk: any) => { body += chunk; });
+        req.on('end', () => {
+          const params = new URLSearchParams(body);
+          if (params.get('key') === 'oc_test_key_123') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ success: 'Success', api_token: 'oc_live_token_999' }));
+          } else {
+            res.writeHead(401, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Warning: Incorrect API Key' }));
+          }
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const port = (server.address() as any).port;
+        const testRes = await IntegrationsService.testOpenCart({
+          storeUrl: `http://127.0.0.1:${port}`,
+          apiUsername: 'admin_oc',
+          apiKey: 'oc_test_key_123',
+        });
+        assert.strictEqual(testRes.success, true);
+        assert.ok(testRes.message.includes('OpenCart'));
+      } finally {
+        server.close();
+      }
 
       // Mock syncOpenCart to prevent Prisma query which crashes without a real DB in CI
       const originalSync = IntegrationsService.syncOpenCart;

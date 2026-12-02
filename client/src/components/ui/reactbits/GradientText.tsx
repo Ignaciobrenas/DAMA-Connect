@@ -9,7 +9,7 @@ interface GradientTextProps {
   className?: string;
 }
 
-const DEFAULT_COLORS = ['#0A6E87', '#F6B535', '#0A6E87'];
+const DEFAULT_COLORS = ['#0A1730', '#1E3A8A', '#1D4ED8'];
 
 /** Text filled with a slowly moving gradient (React Bits "GradientText" pattern). */
 export const GradientText: React.FC<GradientTextProps> = ({

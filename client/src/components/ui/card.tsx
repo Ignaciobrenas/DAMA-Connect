@@ -5,7 +5,7 @@ export const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDi
   ({ className, ...props }, ref) => (
     <div
       ref={ref}
-      className={clsx('rounded-lg border border-slate-200 bg-white shadow-sm', className)}
+      className={clsx('rounded-2xl glass-card text-[#0A1730] dark:text-[#F8FAFC]', className)}
       {...props}
     />
   )

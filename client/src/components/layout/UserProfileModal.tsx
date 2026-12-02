@@ -93,12 +93,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           exit={{ opacity: 0, scale: 0.96, y: 8 }}
           transition={{ type: 'spring', stiffness: 450, damping: 30 }}
           onClick={(e) => e.stopPropagation()}
-          className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden z-50 max-h-[85vh] flex flex-col m-auto"
+          className="relative w-full max-w-md glass-modal rounded-2xl overflow-hidden z-50 max-h-[85vh] flex flex-col m-auto"
         >
-          {/* Homologated Emil Kowalski Header */}
-          <div className="p-5 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/50 flex items-start justify-between gap-3">
+          {/* Header */}
+          <div className="p-5 border-b border-[var(--glass-divider)] bg-[#0F2D6B]/[0.03] dark:bg-white/5 flex items-start justify-between gap-3">
             <div className="flex items-center space-x-3.5 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-lg shadow-sm border border-blue-400/30 shrink-0 overflow-hidden">
+              <div className="w-12 h-12 rounded-2xl brand-solid-gradient text-white flex items-center justify-center font-bold text-lg shadow-brand shrink-0 overflow-hidden">
                 {user.avatar ? (
                   <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
                 ) : (
@@ -106,11 +106,14 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 )}
               </div>
               <div className="min-w-0 flex-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#1E3A8A] dark:text-[#60A5FA] block mb-0.5">
+                  Perfil de Usuario
+                </span>
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                  <h3 className="font-bold text-sm text-[#0A1730] dark:text-[#F8FAFC] truncate">
                     {user.name}
                   </h3>
-                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
+                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#1E3A8A]/12 text-[#0F2D6B] dark:bg-[#3B82F6]/20 dark:text-[#93C5FD]">
                     <Shield className="w-2.5 h-2.5" /> {user.role}
                   </span>
                 </div>

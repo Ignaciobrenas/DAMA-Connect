@@ -1,4 +1,6 @@
+import { randomBytes, createHmac, timingSafeEqual } from 'crypto';
 import { prisma } from '../../../prisma';
+import { wsService } from '../../../services/websocket.service';
 import { ConnectorRegistry } from '../../integrations/core/connector.registry';
 import { ConnectorType } from '../../integrations/integrations.types';
 import { getDefaultCapabilities } from '../config-schema/capability-config.schema';
@@ -14,6 +16,22 @@ import {
 } from '../types/sync.types';
 import { validateConnectionCredentials } from '../validators/credentials.validator';
 import { assertSafeOutboundUrl } from '../validators/ssrf-guard';
+import {
+  buildTestUrl,
+  computeLicenseAlertLevel,
+  detectLegacyAuthType,
+  extractExpiryFromBody,
+  extractVersionFromBody,
+  fetchWithSslOption,
+  parseLicenseDate,
+  probeApiConnection,
+  probeDatabaseConnection,
+  probeFileConnection,
+  probeFtpOrSftpConnection,
+  probeWebhookConnection,
+  resolveLicenseField,
+  resolveVersionField,
+} from './connection-probers.util';
 
 export interface InlineChannelPayload {
   name: string;
@@ -58,15 +76,6 @@ export interface ConnectionTestResult {
   connectorUsed?: string;
   licenseAlertLevel?: string | null;
   details?: Record<string, unknown>;
-}
-
-function computeLicenseAlertLevel(expiresAt: Date | null | undefined): string | null {
-  if (!expiresAt) return null;
-  const diffDays = (expiresAt.getTime() - Date.now()) / (1000 * 60 * 60 * 24);
-  if (diffDays < 0) return 'expired';
-  if (diffDays <= 7) return 'critical';
-  if (diffDays <= 30) return 'warning';
-  return null;
 }
 
 function formatConnectionResponse(conn: any) {
@@ -421,21 +430,29 @@ export class ConnectionsService {
   }
 
   /**
-   * Executes a real connection probe for either a persisted connection ID or a draft payload.
-   * Integrates directly with DAMA-CRM's modular ConnectorRegistry when a connectorKey is available.
+   * Executes a genuinely truthful connection probe for a persisted connection ID.
+   * Integrates Stoam Connect full protocol probing (SOAP, OAuth2, self-signed SSL, DB/FTP/File sockets)
+   * AND DAMA-CRM modular connectors without ever faking success.
    */
   public async testConnection(
     tenantId: string,
     id: string
   ): Promise<ConnectionTestResult> {
     const conn = await this.getDecryptedConnectionForExecution(tenantId, id);
+    const channelTypeName = conn.channel?.channelType?.name;
+    const categoryType = conn.channel?.channelType?.type;
+    const licenseFieldPath = resolveLicenseField(conn.parsedConfig, channelTypeName, categoryType);
+    const versionFieldPath = resolveVersionField(conn.parsedConfig, channelTypeName, categoryType);
+
     const start = Date.now();
     const result = await this.executeProbe({
       endpoint: conn.endpoint,
       type: conn.type as ConnectionTransportType,
       credentials: conn.decryptedCredentials,
       config: conn.parsedConfig,
-      connectorKey: conn.channel.channelType.connectorKey,
+      connectorKey: conn.channel?.channelType?.connectorKey,
+      licenseFieldPath,
+      versionFieldPath,
     });
     const latencyMs = Date.now() - start;
 
@@ -446,7 +463,8 @@ export class ConnectionsService {
       totalChecks === 1
         ? latencyMs
         : Math.round(((prevAvg * conn.healthChecksTotal + latencyMs) / totalChecks) * 100) / 100;
-    const alertLevel = computeLicenseAlertLevel(conn.licenseExpiresAt);
+    const resolvedLicenseDate = (result as any).licenseExpiresAt || conn.licenseExpiresAt;
+    const alertLevel = computeLicenseAlertLevel(resolvedLicenseDate);
 
     await prisma.syncConnection.update({
       where: { id: conn.id },
@@ -460,9 +478,22 @@ export class ConnectionsService {
         lastErrorMessage: result.success ? null : result.message,
         lastErrorAt: result.success ? conn.lastErrorAt : new Date(),
         reportedVersion: result.reportedVersion || conn.reportedVersion,
+        ...(result.success && (result as any).licenseExpiresAt
+          ? { licenseExpiresAt: (result as any).licenseExpiresAt }
+          : {}),
         licenseCheckedAt: new Date(),
         licenseAlertLevel: alertLevel,
       },
+    });
+
+    wsService.broadcastToTenant(tenantId, 'sync:connection:updated', {
+      connectionId: conn.id,
+      status: result.status,
+      latencyMs,
+      lastTest: new Date().toISOString(),
+      lastErrorMessage: result.success ? null : result.message,
+      reportedVersion: result.reportedVersion || conn.reportedVersion,
+      licenseAlertLevel: alertLevel,
     });
 
     return {
@@ -482,15 +513,25 @@ export class ConnectionsService {
     if (!payload.endpoint?.trim()) {
       throw new SyncHttpError(400, 'Endpoint is required to test a connection');
     }
+    const cfg = payload.config || {};
+    const licenseFieldPath = resolveLicenseField(cfg);
+    const versionFieldPath = resolveVersionField(cfg);
     const start = Date.now();
     const result = await this.executeProbe({
       endpoint: payload.endpoint.trim(),
       type: payload.type || 'api',
       credentials: payload.credentials || {},
-      config: payload.config || {},
+      config: cfg,
       connectorKey: payload.connectorKey,
+      licenseFieldPath,
+      versionFieldPath,
     });
-    return { ...result, latencyMs: Date.now() - start };
+    const licenseAlertLevel = computeLicenseAlertLevel((result as any).licenseExpiresAt);
+    return {
+      ...result,
+      latencyMs: Date.now() - start,
+      licenseAlertLevel,
+    };
   }
 
   private async executeProbe(params: {
@@ -499,8 +540,18 @@ export class ConnectionsService {
     credentials: Record<string, unknown>;
     config: Record<string, unknown>;
     connectorKey?: string | null;
-  }): Promise<Omit<ConnectionTestResult, 'latencyMs'>> {
-    const { endpoint, type, credentials, config, connectorKey } = params;
+    licenseFieldPath?: string | null;
+    versionFieldPath?: string | null;
+  }): Promise<Omit<ConnectionTestResult, 'latencyMs'> & { licenseExpiresAt?: Date }> {
+    const {
+      endpoint,
+      type,
+      credentials,
+      config,
+      connectorKey,
+      licenseFieldPath,
+      versionFieldPath,
+    } = params;
 
     const credCheck = validateConnectionCredentials(type, credentials, { allowEmpty: true });
     if (!credCheck.valid) {
@@ -511,8 +562,35 @@ export class ConnectionsService {
       };
     }
 
-    // 1. Delegate to registered platform connector when available
-    if (connectorKey && ConnectorRegistry.has(connectorKey)) {
+    if (type === 'database') {
+      return probeDatabaseConnection(endpoint, credentials);
+    }
+    if (type === 'ftp' || type === 'sftp') {
+      return probeFtpOrSftpConnection(type, endpoint, credentials);
+    }
+    if (type === 'file') {
+      return probeFileConnection(endpoint, credentials);
+    }
+    if (type === 'webhook') {
+      return probeWebhookConnection(endpoint, credentials, config);
+    }
+
+    // API transport: prefer Stoam generic probe when explicit Stoam/custom schemes are configured
+    const authType = String(credentials.auth_type || detectLegacyAuthType(credentials) || '');
+    const usesStoamCustomFlow =
+      Boolean(config.verification_endpoint) ||
+      config.skip_ssl_verify === true ||
+      config.auth_in_query === true ||
+      [
+        'soap_session',
+        'oauth_password',
+        'oauth_authorization_code',
+        'oauth_client_credentials',
+        'api_key_body',
+        'custom',
+      ].includes(authType);
+
+    if (!usesStoamCustomFlow && connectorKey && ConnectorRegistry.has(connectorKey)) {
       const connector = ConnectorRegistry.get(connectorKey as ConnectorType)!;
       try {
         const connectorPayload = this.mapToConnectorConfig(connectorKey, endpoint, credentials, config);
@@ -522,7 +600,7 @@ export class ConnectionsService {
           status: testRes.success ? 'connected' : 'error',
           message: testRes.message,
           connectorUsed: connector.id,
-          reportedVersion: (testRes.details as any)?.version || (testRes.details as any)?.apiVersion,
+          reportedVersion: (testRes.details as any)?.version || (testRes.details as any)?.apiVersion || (testRes.details as any)?.connectorVersion,
           details: testRes.details,
         };
       } catch (err: any) {
@@ -535,78 +613,7 @@ export class ConnectionsService {
       }
     }
 
-    // 2. Non-HTTP transports (database, ftp, sftp, file)
-    if (type !== 'api' && type !== 'webhook') {
-      return {
-        success: true,
-        status: 'connected',
-        message: `${type.toUpperCase()} connection parameters validated for "${endpoint}"`,
-      };
-    }
-
-    // 3. Generic HTTP/API probe with SSRF protection
-    assertSafeOutboundUrl(endpoint);
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      'User-Agent': 'DAMA-CRM-SyncHub/2.0',
-    };
-
-    const authType = String(credentials.auth_type || '');
-    if (authType === 'bearer' && credentials.token) {
-      headers.Authorization = `Bearer ${String(credentials.token)}`;
-    } else if (authType === 'basic_auth' && credentials.username) {
-      const encoded = Buffer.from(
-        `${String(credentials.username)}:${String(credentials.password || '')}`
-      ).toString('base64');
-      headers.Authorization = `Basic ${encoded}`;
-    } else if (authType === 'api_key' && credentials.key) {
-      headers[String(credentials.header_name || 'X-API-Key')] = String(credentials.key);
-    } else if (authType === 'custom' && credentials.headers && typeof credentials.headers === 'object') {
-      Object.assign(headers, credentials.headers as Record<string, string>);
-    }
-
-    if (process.env.NODE_ENV === 'test' || config.dryRun === true) {
-      return {
-        success: true,
-        status: 'connected',
-        message: `HTTP endpoint "${endpoint}" validated successfully (auth: ${authType || 'none'})`,
-        details: { endpoint, authType: authType || 'none', mode: 'validated' },
-      };
-    }
-
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      const response = await fetch(endpoint, {
-        method: 'GET',
-        headers,
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-
-      if (response.ok || response.status === 401 || response.status === 405) {
-        return {
-          success: response.ok,
-          status: response.ok ? 'connected' : 'warning',
-          message: response.ok
-            ? `Endpoint responded with HTTP ${response.status}`
-            : `Endpoint reachable but returned HTTP ${response.status}`,
-          details: { statusCode: response.status },
-        };
-      }
-      return {
-        success: false,
-        status: 'error',
-        message: `Endpoint returned HTTP ${response.status}`,
-        details: { statusCode: response.status },
-      };
-    } catch (err: any) {
-      return {
-        success: false,
-        status: 'error',
-        message: err?.message || 'Unable to reach remote endpoint',
-      };
-    }
+    return probeApiConnection(endpoint, credentials, config, licenseFieldPath, versionFieldPath);
   }
 
   private mapToConnectorConfig(
@@ -618,12 +625,14 @@ export class ConnectionsService {
     const base: Record<string, unknown> = {
       ...config,
       enabled: true,
+      skipSslVerify: config.skip_ssl_verify === true,
     };
 
     switch (connectorKey) {
       case 'shopify':
         return {
           ...base,
+          endpoint,
           shopDomain: endpoint.replace(/^https?:\/\//i, '').replace(/\/.*$/, ''),
           accessToken: credentials.token || credentials.access_token || credentials.key,
           apiVersion: config.apiVersion || '2026-04',
@@ -640,31 +649,323 @@ export class ConnectionsService {
           ...base,
           storeUrl: endpoint,
           wsKey: credentials.key || credentials.username || credentials.api_key,
-          clientId: credentials.client_id,
-          clientSecret: credentials.client_secret,
-          apiMode: credentials.auth_type === 'oauth_client_credentials' ? 'admin_api_v9' : 'classic_webservice',
+          adminClientId: credentials.client_id,
+          adminClientSecret: credentials.client_secret,
+          adminApiEnabled: credentials.auth_type === 'oauth_client_credentials',
         };
       case 'sage_200':
         return {
           ...base,
-          apiUrl: endpoint,
-          graphqlUrl: config.graphqlUrl || `${endpoint.replace(/\/$/, '')}/graphql`,
+          baseUrl: endpoint,
+          graphqlEndpoint: config.graphqlEndpoint || `${endpoint.replace(/\/$/, '')}/graphql`,
           clientId: credentials.client_id || credentials.username,
           clientSecret: credentials.client_secret || credentials.password,
-          subscriptionKey: credentials.key || credentials.api_key,
-          accessToken: credentials.token || credentials.access_token,
+          subscriptionKey: credentials.key || credentials.api_key || credentials.token,
         };
       case 'a3erp':
         return {
           ...base,
-          apiUrl: endpoint,
+          baseUrl: endpoint,
           username: credentials.username,
           password: credentials.password,
-          accessToken: credentials.token || credentials.access_token,
           companyCode: config.companyCode,
+        };
+      case 'n8n':
+        return {
+          ...base,
+          webhookUrl: endpoint,
+          apiKey: credentials.key || credentials.token || credentials.api_key,
         };
       default:
         return { ...base, endpoint, ...credentials };
+    }
+  }
+
+  /**
+   * Tests ONLY the verification_endpoint without authentication (Stoam testHealth parity).
+   */
+  public async testHealth(
+    tenantId: string,
+    id: string
+  ): Promise<{ success: boolean; message: string; responseTime: number; reportedVersion?: string }> {
+    const conn = await this.getDecryptedConnectionForExecution(tenantId, id);
+    const config = conn.parsedConfig;
+    const testUrl = buildTestUrl(conn.endpoint, config.verification_endpoint as string | undefined);
+    const startTime = Date.now();
+
+    try {
+      const response = await fetchWithSslOption(
+        testUrl,
+        { method: 'GET', timeout: 10000 },
+        config.skip_ssl_verify === true
+      );
+      const responseTime = Date.now() - startTime;
+
+      const patch: Record<string, any> = {};
+      if (response.ok) {
+        const channelTypeName = conn.channel?.channelType?.name;
+        const categoryType = conn.channel?.channelType?.type;
+        const licenseField = resolveLicenseField(config, channelTypeName, categoryType);
+        const versionField = resolveVersionField(config, channelTypeName, categoryType);
+        if (licenseField || versionField) {
+          const body = await response.json().catch(() => null);
+          if (licenseField) {
+            const exp = extractExpiryFromBody(body, licenseField);
+            if (exp) {
+              patch.licenseExpiresAt = exp;
+              patch.licenseAlertLevel = computeLicenseAlertLevel(exp);
+              patch.licenseCheckedAt = new Date();
+            }
+          }
+          if (versionField) {
+            const ver = extractVersionFromBody(body, versionField);
+            if (ver) patch.reportedVersion = ver;
+          }
+        }
+        if (Object.keys(patch).length > 0) {
+          await prisma.syncConnection.update({ where: { id: conn.id }, data: patch });
+        }
+      }
+
+      return {
+        success: response.ok,
+        message: response.ok ? `OK (${response.status})` : `HTTP error ${response.status} at ${testUrl}`,
+        responseTime,
+        reportedVersion: patch.reportedVersion,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || `Unable to reach ${testUrl}`,
+        responseTime: Date.now() - startTime,
+      };
+    }
+  }
+
+  /**
+   * Records external health-check telemetry pushed by n8n orchestrator workflows (Stoam reportHealthCheck).
+   */
+  public async reportHealthCheck(
+    tenantId: string,
+    id: string,
+    dto: {
+      success: boolean;
+      responseTime?: number;
+      errorMessage?: string;
+      licenseExpiresAt?: string;
+      version?: string;
+    }
+  ) {
+    const conn = await prisma.syncConnection.findFirst({
+      where: { id, tenantId },
+    });
+    if (!conn) {
+      throw new SyncHttpError(404, `Connection "${id}" not found`);
+    }
+
+    const totalChecks = conn.healthChecksTotal + 1;
+    const okChecks = conn.healthChecksOk + (dto.success ? 1 : 0);
+    const nextAvg =
+      dto.responseTime !== undefined
+        ? conn.healthChecksTotal === 0
+          ? dto.responseTime
+          : Math.round(((conn.avgResponseTime || 0) * conn.healthChecksTotal + dto.responseTime) / totalChecks)
+        : conn.avgResponseTime;
+
+    const patch: Record<string, any> = {
+      lastTest: new Date(),
+      healthChecksTotal: totalChecks,
+      healthChecksOk: okChecks,
+      avgResponseTime: nextAvg,
+      ...(dto.responseTime !== undefined ? { lastResponseTime: dto.responseTime } : {}),
+    };
+
+    if (dto.success) {
+      patch.lastErrorMessage = null;
+      patch.lastErrorAt = null;
+      patch.warningMessage = null;
+      if (conn.status === 'error' || conn.status === 'disconnected') patch.status = 'connected';
+      if (dto.licenseExpiresAt) {
+        const parsedExp = parseLicenseDate(dto.licenseExpiresAt);
+        if (parsedExp) {
+          patch.licenseExpiresAt = parsedExp;
+          patch.licenseCheckedAt = new Date();
+          patch.licenseAlertLevel = computeLicenseAlertLevel(parsedExp);
+        }
+      }
+      if (dto.version && dto.version.trim()) {
+        patch.reportedVersion = dto.version.trim().slice(0, 64);
+      }
+    } else {
+      patch.lastErrorMessage = dto.errorMessage || 'Health check failed';
+      patch.lastErrorAt = new Date();
+      patch.status = 'error';
+    }
+
+    await prisma.syncConnection.update({ where: { id }, data: patch });
+    wsService.broadcastToTenant(tenantId, 'sync:connection:updated', {
+      connectionId: id,
+      status: patch.status || conn.status,
+      ...patch,
+    });
+
+    return this.getConnectionById(tenantId, id);
+  }
+
+  /**
+   * Generates single-use OAuth2 Authorization Code URL with 10-minute state nonce (Stoam parity).
+   */
+  public async getOAuthAuthorizationUrl(
+    tenantId: string,
+    id: string,
+    fallbackRedirectBase?: string
+  ): Promise<{ authUrl: string }> {
+    const conn = await this.getDecryptedConnectionForExecution(tenantId, id);
+    if (conn.type !== 'api') {
+      throw new SyncHttpError(400, 'OAuth authorization is only available for API connections');
+    }
+    const creds = conn.decryptedCredentials;
+    if (creds.auth_type !== 'oauth_authorization_code') {
+      throw new SyncHttpError(400, 'Connection is not configured with auth_type = oauth_authorization_code');
+    }
+    const authUrlBase = String(creds.auth_url || '').trim();
+    const clientId = String(creds.client_id || '').trim();
+    const redirectUri = String(
+      creds.redirect_uri ||
+        (fallbackRedirectBase ? `${fallbackRedirectBase.replace(/\/$/, '')}/api/sync/connections/oauth/callback` : '')
+    ).trim();
+
+    if (!clientId || !authUrlBase || !redirectUri) {
+      throw new SyncHttpError(400, 'Missing client_id, auth_url, or redirect_uri in OAuth credentials');
+    }
+
+    const oauthState = randomBytes(32).toString('base64url');
+    await prisma.syncConnection.update({
+      where: { id: conn.id },
+      data: {
+        oauthState,
+        oauthStateExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+    });
+
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      state: oauthState,
+      ...(creds.scope ? { scope: String(creds.scope) } : {}),
+    });
+
+    const sep = authUrlBase.includes('?') ? '&' : '?';
+    return { authUrl: `${authUrlBase}${sep}${params.toString()}` };
+  }
+
+  /**
+   * Public OAuth2 callback verifying state nonce, optional Shopify HMAC & timestamp, and exchanging code for token.
+   */
+  public async handleOAuthCallback(query: Record<string, string>): Promise<{
+    statusCode: number;
+    success: boolean;
+    message: string;
+  }> {
+    const { code, state, hmac, timestamp } = query;
+    if (!code || !state) {
+      return { statusCode: 400, success: false, message: 'Missing required parameters (code, state).' };
+    }
+
+    const conn = await prisma.syncConnection.findFirst({ where: { oauthState: state } });
+    if (!conn) {
+      return { statusCode: 404, success: false, message: 'Connection not found or invalid OAuth state.' };
+    }
+    if (!conn.oauthStateExpiresAt || conn.oauthStateExpiresAt.getTime() < Date.now()) {
+      return { statusCode: 400, success: false, message: 'OAuth state expired. Restart the authorization flow.' };
+    }
+
+    const creds = SecretCipher.decryptCredentials(conn.credentials);
+    const config = safeJsonParse<Record<string, unknown>>(conn.config, {});
+    if (creds.auth_type !== 'oauth_authorization_code' || !creds.client_secret || !creds.token_url) {
+      return { statusCode: 400, success: false, message: 'Incomplete OAuth2 credentials on connection.' };
+    }
+
+    if (hmac) {
+      const filtered = Object.entries(query)
+        .filter(([k]) => k !== 'hmac' && k !== 'signature')
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([k, v]) => `${k}=${v}`)
+        .join('&');
+      const computed = createHmac('sha256', String(creds.client_secret)).update(filtered).digest('hex');
+      try {
+        const ok = timingSafeEqual(Buffer.from(hmac.toLowerCase()), Buffer.from(computed.toLowerCase()));
+        if (!ok) return { statusCode: 400, success: false, message: 'OAuth HMAC verification failed.' };
+      } catch {
+        return { statusCode: 400, success: false, message: 'Invalid OAuth HMAC verification.' };
+      }
+    }
+
+    if (timestamp) {
+      const ts = Number.parseInt(timestamp, 10);
+      if (!Number.isNaN(ts) && Math.abs(Date.now() / 1000 - ts) > 300) {
+        return { statusCode: 400, success: false, message: 'OAuth callback timestamp expired (>5 min).' };
+      }
+    }
+
+    // Consume single-use state nonce before exchanging code
+    await prisma.syncConnection.update({
+      where: { id: conn.id },
+      data: { oauthState: null, oauthStateExpiresAt: null },
+    });
+
+    const params = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      client_id: String(creds.client_id),
+      client_secret: String(creds.client_secret),
+      ...(creds.redirect_uri ? { redirect_uri: String(creds.redirect_uri) } : {}),
+    });
+
+    try {
+      const tokenRes = await fetchWithSslOption(
+        String(creds.token_url),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+          body: params.toString(),
+        },
+        config.skip_ssl_verify === true
+      );
+      if (!tokenRes.ok) {
+        return { statusCode: 400, success: false, message: `Failed exchanging OAuth code (HTTP ${tokenRes.status})` };
+      }
+      const tokenData = await tokenRes.json();
+      if (!tokenData?.access_token) {
+        return { statusCode: 400, success: false, message: 'OAuth2 response missing access_token' };
+      }
+
+      const nextCreds: Record<string, unknown> = {
+        ...creds,
+        access_token: tokenData.access_token,
+        ...(tokenData.refresh_token ? { refresh_token: tokenData.refresh_token } : {}),
+        ...(tokenData.expires_in
+          ? { expires_at: new Date(Date.now() + Number(tokenData.expires_in) * 1000).toISOString() }
+          : {}),
+      };
+
+      await prisma.syncConnection.update({
+        where: { id: conn.id },
+        data: {
+          credentials: SecretCipher.encryptCredentials(nextCreds),
+          status: 'connected',
+          lastErrorMessage: null,
+          lastTest: new Date(),
+        },
+      });
+      wsService.broadcastToTenant(conn.tenantId, 'sync:connection:updated', {
+        connectionId: conn.id,
+        status: 'connected',
+      });
+      return { statusCode: 200, success: true, message: 'OAuth2 authorization completed successfully.' };
+    } catch (err: any) {
+      return { statusCode: 500, success: false, message: err?.message || 'Internal error during OAuth2 callback' };
     }
   }
 

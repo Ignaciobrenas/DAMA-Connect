@@ -225,7 +225,7 @@ export const NotificationCenter: React.FC = () => {
 
   return (
     <div ref={containerRef} className="relative">
-      {/* Bell Trigger Button */}
+      {/* Glass Bell Trigger Button aligned inside Navbar Dock */}
       <button
         type="button"
         onClick={() => {
@@ -233,21 +233,22 @@ export const NotificationCenter: React.FC = () => {
           if (!isOpen) fetchNotifications();
         }}
         aria-label={t('notifications.title', 'Notificaciones')}
-        className="relative p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus:outline-none cursor-pointer"
+        className="relative w-7 h-7 inline-flex items-center justify-center rounded-lg text-[#475569] dark:text-[#94A3B8] hover:text-[#0A1730] dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition-colors focus:outline-none cursor-pointer"
         title={t('notifications.title', 'Notificaciones')}
       >
         {unreadCount > 0 ? (
           <AnimatedIcon animation="shake">
-            <Bell className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <Bell className="w-3.5 h-3.5 text-[#1E3A8A] dark:text-[#60A5FA]" />
           </AnimatedIcon>
         ) : (
-          <Bell className="w-4 h-4" />
+          <Bell className="w-3.5 h-3.5" />
         )}
-        {unreadCount > 0 && (
-          <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-white font-bold text-[9px] flex items-center justify-center shadow-xs animate-pulse">
-            {unreadCount > 99 ? '99+' : unreadCount}
-          </span>
-        )}
+        <span
+          aria-hidden="true"
+          className={`absolute top-1 right-1 rounded-full bg-[#1D4ED8] dark:bg-[#60A5FA] ring-2 ring-white/80 dark:ring-[#0A1730] ${
+            unreadCount > 0 ? 'w-2 h-2 animate-pulse' : 'w-1.5 h-1.5 opacity-80'
+          }`}
+        />
       </button>
 
       {/* Notifications Stay at the Top: Top-Right Dropdown mounted directly on document.body */}
@@ -256,9 +257,9 @@ export const NotificationCenter: React.FC = () => {
           <AnimatePresence>
             {isOpen && (
               <>
-                {/* Transparent Click-Away Layer without darkening topbar */}
+                {/* Backdrop Blur Layer */}
                 <div
-                  className="fixed inset-0 z-40 bg-transparent"
+                  className="fixed inset-0 z-40 bg-[#0A1730]/35 backdrop-blur-xs"
                   onClick={() => setIsOpen(false)}
                 />
 
@@ -269,28 +270,28 @@ export const NotificationCenter: React.FC = () => {
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.96, y: -8 }}
                     transition={{ type: 'spring', stiffness: 500, damping: 32 }}
-                    className="pointer-events-auto m-auto w-[calc(100vw-1rem)] sm:w-[440px] max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200/90 dark:border-slate-800 flex flex-col overflow-hidden max-h-[85vh]"
+                    className="pointer-events-auto m-auto w-[calc(100vw-1rem)] sm:w-[460px] max-w-lg glass-modal rounded-2xl flex flex-col overflow-hidden max-h-[84vh]"
                   >
                     {/* Header */}
-                    <div className="p-4 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60">
-                      <div className="flex items-center justify-between mb-2.5">
-                        <div className="flex items-center space-x-2.5">
-                          <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                    <div className="p-4 sm:p-5 border-b border-[var(--glass-divider)] bg-[#0F2D6B]/[0.03] dark:bg-white/5">
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center space-x-3">
+                          <div className="w-9 h-9 rounded-xl brand-solid-gradient text-white flex items-center justify-center shrink-0 shadow-brand">
                             <Bell className="w-4 h-4" />
                           </div>
                           <div>
-                            <div className="flex items-center space-x-1.5">
-                              <h3 className="text-xs font-bold text-slate-900 dark:text-white tracking-tight">
-                                {t('notifications.title', 'Notificaciones')}
+                            <div className="flex items-center space-x-2">
+                              <h3 className="font-display text-sm font-bold text-[#0A1730] dark:text-[#F8FAFC] tracking-tight">
+                                {t('notifications.title', 'Centro de Notificaciones')}
                               </h3>
                               {unreadCount > 0 && (
-                                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#1E3A8A]/12 text-[#0F2D6B] dark:bg-[#3B82F6]/22 dark:text-[#93C5FD]">
                                   {unreadCount}
                                 </span>
                               )}
                             </div>
-                            <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                              Tiempo real & alertas
+                            <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                              Eventos del sistema en tiempo real desde PostgreSQL
                             </p>
                           </div>
                         </div>
@@ -300,10 +301,10 @@ export const NotificationCenter: React.FC = () => {
                             <button
                               type="button"
                               onClick={handleMarkAllAsRead}
-                              className="px-2 py-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg transition flex items-center space-x-1"
+                              className="px-2.5 py-1.5 text-[11px] font-semibold text-[#1E3A8A] dark:text-[#60A5FA] hover:bg-[#1E3A8A]/10 dark:hover:bg-white/10 rounded-xl transition flex items-center space-x-1 cursor-pointer"
                               title={t('notifications.markAllRead')}
                             >
-                              <CheckCheck className="w-3 h-3" />
+                              <CheckCheck className="w-3.5 h-3.5" />
                               <span className="hidden sm:inline">{t('notifications.markAllRead')}</span>
                             </button>
                           )}
@@ -311,34 +312,34 @@ export const NotificationCenter: React.FC = () => {
                             <button
                               type="button"
                               onClick={handleClearRead}
-                              className="p-1 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition"
+                              className="p-1.5 text-[#64748B] hover:text-rose-600 hover:bg-rose-500/10 rounded-xl transition cursor-pointer"
                               title={t('notifications.clearRead')}
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => setIsOpen(false)}
-                            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition ml-1"
+                            className="p-1.5 text-[#64748B] hover:text-[#0A1730] dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 rounded-xl transition ml-1 cursor-pointer"
                             aria-label={t('close')}
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <X className="w-4 h-4" />
                           </button>
                         </div>
                       </div>
 
                       {/* Tabs & Category Filter Controls */}
-                      <div className="space-y-2 pt-1">
+                      <div className="space-y-2.5 pt-1">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex p-0.5 bg-slate-200/80 dark:bg-slate-800 rounded-lg text-xs">
+                          <div className="flex p-0.5 glass-soft rounded-xl text-xs">
                             <button
                               type="button"
                               onClick={() => setActiveTab('unread')}
-                              className={`px-2.5 py-1 rounded-md font-semibold text-[11px] transition ${
+                              className={`px-3 py-1 rounded-lg font-semibold text-[11px] transition cursor-pointer ${
                                 activeTab === 'unread'
-                                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                                  ? 'brand-solid-gradient text-white shadow-xs'
+                                  : 'text-[#475569] dark:text-[#94A3B8] hover:text-[#0A1730] dark:hover:text-white'
                               }`}
                             >
                               {t('notifications.tabUnread')} {unreadCount > 0 && `(${unreadCount})`}
@@ -346,37 +347,36 @@ export const NotificationCenter: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setActiveTab('all')}
-                              className={`px-2.5 py-1 rounded-md font-semibold text-[11px] transition ${
+                              className={`px-3 py-1 rounded-lg font-semibold text-[11px] transition cursor-pointer ${
                                 activeTab === 'all'
-                                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                                  ? 'brand-solid-gradient text-white shadow-xs'
+                                  : 'text-[#475569] dark:text-[#94A3B8] hover:text-[#0A1730] dark:hover:text-white'
                               }`}
                             >
                               {t('notifications.tabAll')} ({notifications.length})
                             </button>
                           </div>
 
-                          {/* Filter Dropdown */}
-                          <div className="flex items-center space-x-1.5 px-2 py-0.5 bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700/80 rounded-lg text-xs shadow-2xs">
-                            <Filter className="w-3 h-3 text-blue-500 shrink-0" />
+                          <div className="flex items-center space-x-1.5 px-2.5 py-1 glass-soft rounded-xl text-xs">
+                            <Filter className="w-3 h-3 text-[#1E3A8A] dark:text-[#60A5FA] shrink-0" />
                             <select
                               value={typeFilter}
                               onChange={(e) => setTypeFilter(e.target.value)}
-                              className="text-[10px] font-semibold bg-transparent text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+                              className="text-[11px] font-semibold bg-transparent border-none text-[#0A1730] dark:text-[#F8FAFC] focus:outline-none cursor-pointer"
                             >
-                              <option value="all" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200">{t('notifications.filterAll')}</option>
-                              <option value="task" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200">Tareas</option>
-                              <option value="ticket" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200">{t('notifications.filterTickets')}</option>
-                              <option value="invoice" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200">{t('notifications.filterInvoices')}</option>
-                              <option value="quote" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200">{t('notifications.filterQuotes')}</option>
-                              <option value="deal" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200">{t('notifications.filterDeals')}</option>
-                              <option value="stock" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200">{t('notifications.filterStock')}</option>
+                              <option value="all">{t('notifications.filterAll')}</option>
+                              <option value="task">Tareas</option>
+                              <option value="ticket">{t('notifications.filterTickets')}</option>
+                              <option value="invoice">{t('notifications.filterInvoices')}</option>
+                              <option value="quote">{t('notifications.filterQuotes')}</option>
+                              <option value="deal">{t('notifications.filterDeals')}</option>
+                              <option value="stock">{t('notifications.filterStock')}</option>
                             </select>
                           </div>
                         </div>
 
-                        {/* Quick Chips */}
-                        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                        {/* Clean Category Pills */}
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {[
                             { id: 'all', label: t('notifications.filterAll') },
                             { id: 'task', label: 'Tareas' },
@@ -389,10 +389,10 @@ export const NotificationCenter: React.FC = () => {
                               key={cat.id}
                               type="button"
                               onClick={() => setTypeFilter(cat.id)}
-                              className={`px-2 py-0.5 rounded text-[9px] font-semibold transition shrink-0 active:scale-[0.98] ${
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold transition shrink-0 cursor-pointer ${
                                 typeFilter === cat.id
-                                  ? 'bg-blue-600 text-white'
-                                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 border border-slate-200/60 dark:border-slate-700/60'
+                                  ? 'brand-solid-gradient text-white shadow-2xs'
+                                  : 'glass-soft text-[#475569] dark:text-[#CBD5E1] hover:text-[#0A1730] dark:hover:text-white'
                               }`}
                             >
                               {cat.label}
@@ -403,18 +403,18 @@ export const NotificationCenter: React.FC = () => {
                     </div>
 
                     {/* Notifications Scrollable List */}
-                    <div className="overflow-y-auto flex-1 p-2 space-y-1.5 max-h-[360px]">
+                    <div className="overflow-y-auto flex-1 p-3 space-y-2 max-h-[380px]">
                       {filteredNotifications.length === 0 ? (
                         <div className="py-10 px-4 text-center">
-                          <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto mb-2 text-slate-400">
+                          <div className="w-11 h-11 rounded-xl glass-soft flex items-center justify-center mx-auto mb-2.5 text-[#64748B]">
                             <Inbox className="w-5 h-5" />
                           </div>
-                          <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          <p className="text-xs font-semibold text-[#0A1730] dark:text-[#F8FAFC]">
                             {activeTab === 'unread'
                               ? t('notifications.emptyUnread')
                               : t('notifications.emptyAll')}
                           </p>
-                          <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
+                          <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-1">
                             {t('notifications.emptyDesc')}
                           </p>
                         </div>
@@ -423,32 +423,32 @@ export const NotificationCenter: React.FC = () => {
                           <div
                             key={n.id}
                             onClick={() => handleNotificationClick(n)}
-                            className={`group relative p-2.5 rounded-xl text-xs transition cursor-pointer flex items-start space-x-2.5 active:scale-[0.99] ${
+                            className={`group relative p-3 rounded-xl text-xs transition cursor-pointer flex items-start space-x-3 ${
                               !n.read
-                                ? 'bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-100/60 dark:hover:bg-blue-900/40 border border-blue-200/70 dark:border-blue-900/40 shadow-2xs'
-                                : 'bg-white dark:bg-slate-800/40 hover:bg-slate-100/70 dark:hover:bg-slate-800/80 border border-slate-200/60 dark:border-slate-800'
+                                ? 'bg-[#1E3A8A]/8 dark:bg-[#3B82F6]/16 hover:bg-[#1E3A8A]/12 dark:hover:bg-[#3B82F6]/24 border border-[#1E3A8A]/20 dark:border-[#60A5FA]/25'
+                                : 'glass-soft hover:bg-white/85 dark:hover:bg-white/10'
                             }`}
                           >
-                            <div className="mt-0.5 shrink-0 p-1.5 rounded-lg bg-white dark:bg-slate-800 shadow-2xs border border-slate-200/70 dark:border-slate-700">
+                            <div className="mt-0.5 shrink-0 p-1.5 rounded-lg glass-card">
                               {getTypeIcon(n.type)}
                             </div>
 
-                            <div className="flex-1 min-w-0 pr-6">
+                            <div className="flex-1 min-w-0 pr-7">
                               <div className="flex items-center space-x-1.5">
-                                <span className="font-semibold text-slate-900 dark:text-white truncate">
+                                <span className="font-semibold text-[#0A1730] dark:text-[#F8FAFC] truncate">
                                   {n.title}
                                 </span>
                                 {!n.read && (
-                                  <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#1D4ED8] dark:bg-[#60A5FA] shrink-0" />
                                 )}
                               </div>
-                              <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2 leading-relaxed">
+                              <p className="text-[11px] text-[#334155] dark:text-[#CBD5E1] mt-0.5 line-clamp-2 leading-relaxed">
                                 {n.message || n.desc}
                               </p>
-                              <div className="flex items-center space-x-2 mt-1 text-[10px] text-slate-400 dark:text-slate-500">
+                              <div className="flex items-center space-x-2 mt-1.5 font-mono text-[10px] text-[#64748B] dark:text-[#94A3B8]">
                                 <span>{formatTime(n.createdAt)}</span>
                                 {n.actionUrl && (
-                                  <span className="inline-flex items-center text-blue-600 dark:text-blue-400 font-medium">
+                                  <span className="inline-flex items-center text-[#1E3A8A] dark:text-[#60A5FA] font-sans font-semibold">
                                     <ExternalLink className="w-2.5 h-2.5 mr-0.5" />
                                     {t('notifications.viewDetails')}
                                   </span>
@@ -458,11 +458,12 @@ export const NotificationCenter: React.FC = () => {
 
                             <button
                               type="button"
+                              aria-label={t('common.delete', 'Eliminar')}
                               onClick={(e) => handleDeleteNotification(e, n.id)}
-                              className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-500 rounded-lg transition"
+                              className="absolute top-2.5 right-2.5 opacity-60 sm:opacity-0 group-hover:opacity-100 p-1 text-[#64748B] hover:text-rose-600 rounded-lg transition cursor-pointer"
                               title={t('common.delete')}
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         ))
@@ -471,10 +472,13 @@ export const NotificationCenter: React.FC = () => {
 
                     {/* Footer */}
                     {notifications.length > 0 && (
-                      <div className="p-2 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/50 text-center">
-                        <span className="inline-flex items-center space-x-1 text-[10px] text-slate-400 dark:text-slate-500">
-                          <Zap className="w-3 h-3 text-amber-500" />
+                      <div className="px-4 py-2.5 border-t border-[var(--glass-divider)] bg-[#0F2D6B]/[0.03] dark:bg-white/5 flex items-center justify-between">
+                        <span className="inline-flex items-center space-x-1.5 text-[10px] text-[#475569] dark:text-[#94A3B8]">
+                          <Zap className="w-3 h-3 text-emerald-500" />
                           <span>{t('notifications.realtimeConnected')}</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-[#64748B] dark:text-[#94A3B8]">
+                          {notifications.length} en historial
                         </span>
                       </div>
                     )}

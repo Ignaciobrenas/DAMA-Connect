@@ -1,4 +1,7 @@
+import { promises as fs } from 'fs';
+import path from 'path';
 import { prisma } from '../../../prisma';
+import { wsService } from '../../../services/websocket.service';
 import { ConnectorRegistry } from '../../integrations/core/connector.registry';
 import { ConnectorType } from '../../integrations/integrations.types';
 import { ensureTenantSyncDefaults } from '../seeds/sync-defaults.seed';
@@ -11,7 +14,10 @@ import {
   TaskExecutionType,
   TaskWorkflowConfig,
 } from '../types/sync.types';
-import { assertSafeOutboundUrl } from '../validators/ssrf-guard';
+import { orchestratorService } from './orchestrator.service';
+import { outgoingWebhooksService } from './outgoing-webhooks.service';
+
+const SYNC_UPLOAD_ROOT = path.resolve(process.cwd(), 'uploads', 'sync');
 
 export interface CreateSyncTaskInput {
   name: string;
@@ -26,6 +32,7 @@ export interface CreateSyncTaskInput {
   targetChannelId?: string | null;
   sourceConnectionId?: string | null;
   targetConnectionId?: string | null;
+  mappingId?: string | null;
   fileUrl?: string | null;
   fileConfig?: Record<string, unknown>;
 }
@@ -43,6 +50,7 @@ export interface QuickExecuteInput {
   targetChannelId?: string | null;
   sourceConnectionId?: string | null;
   targetConnectionId?: string | null;
+  mappingId?: string | null;
   configuration?: Record<string, unknown>;
   triggeredById?: string;
 }
@@ -53,9 +61,12 @@ export interface TaskCallbackInput {
   progress?: number;
   totalRecords?: number;
   processedRecords?: number;
+  processed?: number;
+  recordCount?: number;
   failedRecords?: number;
   message?: string;
   error?: string;
+  data?: unknown;
 }
 
 function describeSchedule(schedule: string, executionType: TaskExecutionType): string {
@@ -86,6 +97,14 @@ function formatSyncTask(row: any) {
     taskType: row.taskType
       ? {
           ...row.taskType,
+          orchestratorWorkflow: row.taskType.orchestratorWorkflow
+            ? {
+                ...row.taskType.orchestratorWorkflow,
+                authToken: row.taskType.orchestratorWorkflow.authToken ? '***' : null,
+                hasAuthToken: Boolean(row.taskType.orchestratorWorkflow.authToken),
+                tags: safeJsonParse<string[]>(row.taskType.orchestratorWorkflow.tags, []),
+              }
+            : null,
           workflowConfig: safeJsonParse<TaskWorkflowConfig>(row.taskType.workflowConfig, {
             mode: 'connector',
           }),
@@ -131,7 +150,7 @@ export class SyncTasksService {
     const allRows = await prisma.syncTask.findMany({
       where,
       include: {
-        taskType: { include: { category: true, parameters: true } },
+        taskType: { include: { category: true, orchestratorWorkflow: true, parameters: true } },
         sourceChannel: { include: { channelType: true } },
         targetChannel: { include: { channelType: true } },
         sourceConnection: { include: { environment: true } },
@@ -171,7 +190,7 @@ export class SyncTasksService {
     const row = await prisma.syncTask.findFirst({
       where: { id, tenantId },
       include: {
-        taskType: { include: { category: true, parameters: true } },
+        taskType: { include: { category: true, orchestratorWorkflow: true, parameters: true } },
         sourceChannel: { include: { channelType: true } },
         targetChannel: { include: { channelType: true } },
         sourceConnection: { include: { environment: true } },
@@ -223,6 +242,7 @@ export class SyncTasksService {
         targetChannelId: input.targetChannelId || null,
         sourceConnectionId: input.sourceConnectionId || null,
         targetConnectionId: input.targetConnectionId || null,
+        mappingId: input.mappingId || null,
         fileUrl: input.fileUrl || null,
         fileConfig: JSON.stringify(input.fileConfig || {}),
         executionProgress: JSON.stringify({
@@ -245,7 +265,7 @@ export class SyncTasksService {
         }),
       },
       include: {
-        taskType: { include: { category: true, parameters: true } },
+        taskType: { include: { category: true, orchestratorWorkflow: true, parameters: true } },
         sourceChannel: true,
         targetChannel: true,
         sourceConnection: true,
@@ -307,6 +327,7 @@ export class SyncTasksService {
         ...(input.targetConnectionId !== undefined
           ? { targetConnectionId: input.targetConnectionId }
           : {}),
+        ...(input.mappingId !== undefined ? { mappingId: input.mappingId } : {}),
         ...(input.fileUrl !== undefined ? { fileUrl: input.fileUrl } : {}),
         ...(input.fileConfig !== undefined
           ? { fileConfig: JSON.stringify(input.fileConfig) }
@@ -316,7 +337,7 @@ export class SyncTasksService {
         executionProgress: JSON.stringify(progress),
       },
       include: {
-        taskType: { include: { category: true, parameters: true } },
+        taskType: { include: { category: true, orchestratorWorkflow: true, parameters: true } },
         sourceChannel: true,
         targetChannel: true,
         sourceConnection: true,
@@ -361,6 +382,7 @@ export class SyncTasksService {
       targetChannelId: source.targetChannelId,
       sourceConnectionId: source.sourceConnectionId,
       targetConnectionId: source.targetConnectionId,
+      mappingId: source.mappingId,
     });
   }
 
@@ -389,7 +411,7 @@ export class SyncTasksService {
     const task = await prisma.syncTask.findFirst({
       where: { id, tenantId },
       include: {
-        taskType: { include: { parameters: true } },
+        taskType: { include: { parameters: true, orchestratorWorkflow: true } },
         sourceChannel: { include: { channelType: true } },
         targetChannel: { include: { channelType: true } },
         sourceConnection: {
@@ -475,6 +497,8 @@ export class SyncTasksService {
       null;
 
     let succeeded = true;
+    let isAsyncRunning = false;
+    let asyncExecutionId: string = execution.id;
     let recordsProcessed = 0;
     let recordsSucceeded = 0;
     let recordsFailed = 0;
@@ -486,35 +510,84 @@ export class SyncTasksService {
       connectorKey: resolvedConnectorKey,
     };
 
+    const orchestratorWorkflow = (task.taskType as any).orchestratorWorkflow || null;
+    const n8nWebhookUrl =
+      orchestratorWorkflow?.webhookUrl ||
+      ((workflowCfg.mode === 'webhook' || workflowCfg.mode === 'orchestrator')
+        ? workflowCfg.webhookUrl
+        : undefined);
+
     try {
-      if (workflowCfg.mode === 'webhook' && workflowCfg.webhookUrl) {
-        assertSafeOutboundUrl(workflowCfg.webhookUrl);
-        if (process.env.NODE_ENV === 'test') {
-          recordsProcessed = 1;
-          recordsSucceeded = 1;
-          summaryMessage = `Webhook workflow dispatched to ${workflowCfg.webhookUrl}`;
-          executionDetails = { ...executionDetails, webhookUrl: workflowCfg.webhookUrl, simulatedInTest: true };
-        } else {
-          const response = await fetch(workflowCfg.webhookUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(workflowCfg.authToken ? { Authorization: `Bearer ${workflowCfg.authToken}` } : {}),
-            },
-            body: JSON.stringify({
-              taskId: task.id,
-              executionId: execution.id,
-              taskName: task.name,
+      if (orchestratorWorkflow || workflowCfg.mode === 'orchestrator' || workflowCfg.mode === 'webhook') {
+        if (orchestratorWorkflow && !orchestratorWorkflow.isActive) {
+          throw new SyncHttpError(
+            400,
+            `n8n workflow "${orchestratorWorkflow.name}" is inactive`
+          );
+        }
+        if (!n8nWebhookUrl) {
+          throw new SyncHttpError(
+            400,
+            'Task type requires a configured n8n Webhook URL'
+          );
+        }
+
+        const triggerResult = await orchestratorService.triggerWorkflow({
+          tenantId,
+          webhookUrl: n8nWebhookUrl,
+          authToken: orchestratorWorkflow?.authToken || workflowCfg.authToken || null,
+          workflowId: orchestratorWorkflow?.id || workflowCfg.orchestratorWorkflowId || null,
+          workflowName: orchestratorWorkflow?.name || task.taskType.name,
+          executionId: execution.id,
+          task: {
+            id: task.id,
+            name: task.name,
+            taskTypeId: task.taskTypeId,
+            createdAt: task.createdAt,
+            sourceChannelId: task.sourceChannelId,
+            targetChannelId: task.targetChannelId,
+            sourceConnectionId: task.sourceConnectionId,
+            targetConnectionId: task.targetConnectionId,
+            mappingId: task.mappingId,
+            fileUrl: task.fileUrl,
+            fileConfig: safeJsonParse<Record<string, any>>(task.fileConfig, {}),
+            taskType: {
+              id: task.taskType.id,
+              name: task.taskType.name,
               dataEntityType: task.taskType.dataEntityType,
-              parameters: mergedParams,
-            }),
-          });
-          if (!response.ok) {
-            throw new Error(`Webhook endpoint returned HTTP ${response.status}`);
-          }
-          recordsProcessed = 1;
-          recordsSucceeded = 1;
-          summaryMessage = `Webhook workflow accepted (HTTP ${response.status})`;
+              operationType: task.taskType.operationType,
+              direction: task.taskType.direction,
+            },
+          },
+          configuration: mergedParams,
+          triggerType,
+        });
+
+        asyncExecutionId = triggerResult.executionId || execution.id;
+        executionDetails = {
+          ...executionDetails,
+          mode: orchestratorWorkflow ? 'orchestrator' : workflowCfg.mode,
+          orchestratorWorkflowId: orchestratorWorkflow?.id || null,
+          webhookUrl: n8nWebhookUrl,
+          n8nExecutionId: asyncExecutionId,
+          httpStatus: triggerResult.httpStatus,
+          rawResponse: triggerResult.rawResponse,
+        };
+
+        if (triggerResult.status === 'running') {
+          isAsyncRunning = true;
+          summaryMessage = triggerResult.message;
+        } else if (triggerResult.status === 'completed') {
+          succeeded = true;
+          recordsProcessed = triggerResult.recordsProcessed ?? 1;
+          recordsSucceeded = triggerResult.recordsSucceeded ?? recordsProcessed;
+          recordsFailed = triggerResult.recordsFailed ?? 0;
+          summaryMessage = triggerResult.message;
+        } else {
+          succeeded = false;
+          errorMessage = triggerResult.message;
+          summaryMessage = triggerResult.message;
+          recordsFailed = Math.max(1, triggerResult.recordsFailed ?? 1);
         }
       } else if (resolvedConnectorKey && ConnectorRegistry.has(resolvedConnectorKey)) {
         const connector = ConnectorRegistry.get(resolvedConnectorKey as ConnectorType)!;
@@ -556,8 +629,8 @@ export class SyncTasksService {
             syncResult: syncRes,
           };
         }
-      } else {
-        // Generic internal workflow run when no external connector key is bound
+      } else if (workflowCfg.mode === 'connector') {
+        // Internal CRM pipeline run when connectorKey is omitted on system/custom connector templates
         recordsProcessed = Number(mergedParams.batchSize || 10);
         recordsSucceeded = recordsProcessed;
         summaryMessage = `Completed "${task.taskType.name}" (${task.taskType.dataEntityType}) with ${recordsProcessed} record(s) processed`;
@@ -565,12 +638,82 @@ export class SyncTasksService {
           ...executionDetails,
           mode: 'internal_pipeline',
         };
+      } else {
+        throw new SyncHttpError(400, 'Task type requires a valid n8n workflow or connector');
       }
     } catch (err: any) {
       succeeded = false;
       errorMessage = err?.message || 'Unexpected execution failure';
       summaryMessage = errorMessage || 'Execution failed';
       recordsFailed = Math.max(1, recordsProcessed - recordsSucceeded);
+    }
+
+    const prevSummary = safeJsonParse<TaskExecutionSummary>(task.executionSummary, {
+      averageExecutionTimeMs: 0,
+      totalExecutions: 0,
+      successfulExecutions: 0,
+      failedExecutions: 0,
+    });
+
+    if (isAsyncRunning) {
+      const updatedExec = await prisma.syncTaskExecution.update({
+        where: { id: execution.id },
+        data: {
+          status: 'running',
+          summary: summaryMessage,
+          details: JSON.stringify(executionDetails),
+        },
+      });
+
+      const runningSummary: TaskExecutionSummary = {
+        ...prevSummary,
+        currentExecutionId: asyncExecutionId,
+        lastExecutionId: execution.id,
+      };
+
+      await prisma.syncTask.update({
+        where: { id: task.id },
+        data: {
+          status: 'running',
+          lastRun: startedAt,
+          currentExecutionId: asyncExecutionId,
+          lastExecutionId: asyncExecutionId,
+          executionProgress: JSON.stringify({
+            status: 'running',
+            progress: 25,
+            totalRecords: 0,
+            processedRecords: 0,
+            failedRecords: 0,
+            successCount: 0,
+            errorCount: 0,
+            errors: [],
+            warnings: [],
+            startedAt: startedAt.toISOString(),
+            lastUpdate: new Date().toISOString(),
+            message: summaryMessage,
+          }),
+          executionSummary: JSON.stringify(runningSummary),
+        },
+      });
+
+      wsService.broadcastToTenant(tenantId, 'sync:task:updated', {
+        taskId: task.id,
+        status: 'running',
+        executionId: asyncExecutionId,
+        progress: 25,
+        message: summaryMessage,
+      });
+
+      return {
+        success: true,
+        status: 'running' as const,
+        executionId: asyncExecutionId,
+        message: summaryMessage,
+        execution: {
+          ...updatedExec,
+          details: executionDetails,
+        },
+      };
     }
 
     const completedAt = new Date();
@@ -600,12 +743,6 @@ export class SyncTasksService {
       },
     });
 
-    const prevSummary = safeJsonParse<TaskExecutionSummary>(task.executionSummary, {
-      averageExecutionTimeMs: 0,
-      totalExecutions: 0,
-      successfulExecutions: 0,
-      failedExecutions: 0,
-    });
     const totalExecs = (prevSummary.totalExecutions || 0) + 1;
     const avgMs = Math.round(
       ((prevSummary.averageExecutionTimeMs || 0) * (totalExecs - 1) + durationMs) / totalExecs
@@ -626,6 +763,8 @@ export class SyncTasksService {
       data: {
         status: nextTaskStatus,
         lastRun: completedAt,
+        currentExecutionId: null,
+        lastExecutionId: asyncExecutionId || execution.id,
         successCount: task.successCount + (succeeded ? 1 : 0),
         errorCount: task.errorCount + (succeeded ? 0 : 1),
         executionProgress: JSON.stringify({
@@ -646,8 +785,33 @@ export class SyncTasksService {
       },
     });
 
+    wsService.broadcastToTenant(tenantId, 'sync:task:updated', {
+      taskId: task.id,
+      status: nextTaskStatus,
+      executionId: execution.id,
+      progress: 100,
+      message: summaryMessage,
+    });
+
+    outgoingWebhooksService
+      .triggerEvent(tenantId, succeeded ? 'task.completed' : 'task.failed', {
+        taskId: task.id,
+        taskName: task.name,
+        executionId: execution.id,
+        status: finalExecStatus,
+        recordsProcessed,
+        recordsSucceeded,
+        recordsFailed,
+        durationMs,
+        message: summaryMessage,
+        errorMessage,
+      })
+      .catch(() => {});
+
     return {
       success: succeeded,
+      status: finalExecStatus as SyncTaskStatus,
+      executionId: execution.id,
       message: summaryMessage,
       execution: {
         ...finalizedExecution,
@@ -679,6 +843,7 @@ export class SyncTasksService {
       targetChannelId: input.targetChannelId,
       sourceConnectionId: input.sourceConnectionId,
       targetConnectionId: input.targetConnectionId,
+      mappingId: input.mappingId,
     });
 
     const runResult = await this.runTask(tenantId, createdTask.id, {
@@ -690,6 +855,8 @@ export class SyncTasksService {
     return {
       task: await this.getTaskById(tenantId, createdTask.id),
       execution: runResult.execution,
+      status: runResult.status,
+      executionId: runResult.executionId,
       success: runResult.success,
       message: runResult.message,
     };
@@ -700,53 +867,189 @@ export class SyncTasksService {
     taskId: string,
     payload: TaskCallbackInput
   ) {
-    const task = await prisma.syncTask.findFirst({ where: { id: taskId, tenantId } });
+    const task = await prisma.syncTask.findFirst({
+      where: { id: taskId, tenantId },
+      include: {
+        executions: {
+          where: { status: 'running' },
+          orderBy: { startedAt: 'desc' },
+          take: 5,
+        },
+      },
+    });
     if (!task) {
       throw new SyncHttpError(404, `Sync task "${taskId}" not found`);
     }
 
+    const prevSummary = safeJsonParse<TaskExecutionSummary>(task.executionSummary, {
+      averageExecutionTimeMs: 0,
+      totalExecutions: 0,
+      successfulExecutions: 0,
+      failedExecutions: 0,
+    });
+
+    const runningExecIds = new Set(task.executions.map((e) => e.id));
+    if (task.currentExecutionId && payload.executionId) {
+      const matchesCurrent =
+        payload.executionId === task.currentExecutionId ||
+        payload.executionId === task.lastExecutionId ||
+        runningExecIds.has(payload.executionId);
+      if (!matchesCurrent) {
+        throw new SyncHttpError(
+          400,
+          `Callback executionId mismatch: expected "${task.currentExecutionId}", received "${payload.executionId}"`
+        );
+      }
+    }
+
     const now = new Date();
     const prevProgress = safeJsonParse<Record<string, unknown>>(task.executionProgress, {});
+    const processed =
+      payload.processedRecords ??
+      payload.processed ??
+      payload.recordCount ??
+      (prevProgress.processedRecords as number | undefined) ??
+      0;
+    const failed = payload.failedRecords ?? (prevProgress.failedRecords as number | undefined) ?? 0;
+    const total = payload.totalRecords ?? Math.max(processed, Number(prevProgress.totalRecords || 0));
+    const isTerminal = ['completed', 'failed', 'error', 'cancelled'].includes(payload.status);
+    const effectiveExecId =
+      payload.executionId || task.currentExecutionId || task.executions[0]?.id || task.lastExecutionId;
+
     const nextProgress = {
       ...prevProgress,
       status: payload.status,
-      progress: payload.progress ?? (payload.status === 'completed' ? 100 : prevProgress.progress ?? 0),
-      totalRecords: payload.totalRecords ?? prevProgress.totalRecords ?? 0,
-      processedRecords: payload.processedRecords ?? prevProgress.processedRecords ?? 0,
-      failedRecords: payload.failedRecords ?? prevProgress.failedRecords ?? 0,
+      progress: payload.progress ?? (isTerminal ? 100 : (prevProgress.progress as number | undefined) ?? 50),
+      totalRecords: total,
+      processedRecords: processed,
+      failedRecords: failed,
+      successCount: Math.max(0, processed - failed),
+      errorCount: failed,
       lastUpdate: now.toISOString(),
-      message: payload.message || payload.error || prevProgress.message,
+      message: payload.message || payload.error || (prevProgress.message as string | undefined),
       errors: payload.error
         ? [...(Array.isArray(prevProgress.errors) ? (prevProgress.errors as string[]) : []), payload.error]
         : prevProgress.errors || [],
     };
 
-    const isTerminal = ['completed', 'failed', 'error', 'cancelled'].includes(payload.status);
+    const nextSuccessCount = task.successCount + (payload.status === 'completed' ? 1 : 0);
+    const nextErrorCount =
+      task.errorCount + (payload.status === 'failed' || payload.status === 'error' ? 1 : 0);
+
+    const targetExec =
+      (payload.executionId && task.executions.find((e) => e.id === payload.executionId)) ||
+      task.executions[0];
+    const durationMs = targetExec
+      ? Math.max(1, now.getTime() - targetExec.startedAt.getTime())
+      : undefined;
+
+    const nextSummary: TaskExecutionSummary = isTerminal
+      ? {
+          ...prevSummary,
+          currentExecutionId: null,
+          lastExecutionId: effectiveExecId || prevSummary.lastExecutionId,
+          totalExecutions: (prevSummary.totalExecutions || 0) + 1,
+          successfulExecutions:
+            (prevSummary.successfulExecutions || 0) + (payload.status === 'completed' ? 1 : 0),
+          failedExecutions:
+            (prevSummary.failedExecutions || 0) +
+            (payload.status === 'failed' || payload.status === 'error' ? 1 : 0),
+          averageExecutionTimeMs:
+            durationMs !== undefined
+              ? Math.round(
+                  ((prevSummary.averageExecutionTimeMs || 0) * (prevSummary.totalExecutions || 0) +
+                    durationMs) /
+                    ((prevSummary.totalExecutions || 0) + 1)
+                )
+              : prevSummary.averageExecutionTimeMs,
+          lastErrorMessage: payload.error || null,
+        }
+      : {
+          ...prevSummary,
+          currentExecutionId: effectiveExecId || prevSummary.currentExecutionId,
+        };
+
+    const persistedStatus: SyncTaskStatus =
+      task.executionType === 'cron' && task.enabled && isTerminal
+        ? payload.status === 'completed'
+          ? 'active'
+          : 'error'
+        : payload.status;
+
     await prisma.syncTask.update({
       where: { id: taskId },
       data: {
-        status: payload.status,
-        successCount: task.successCount + (payload.status === 'completed' ? 1 : 0),
-        errorCount:
-          task.errorCount + (payload.status === 'failed' || payload.status === 'error' ? 1 : 0),
+        status: persistedStatus,
+        ...(isTerminal
+          ? { currentExecutionId: null, lastExecutionId: effectiveExecId || task.lastExecutionId }
+          : effectiveExecId
+            ? { currentExecutionId: effectiveExecId }
+            : {}),
+        successCount: nextSuccessCount,
+        errorCount: nextErrorCount,
         executionProgress: JSON.stringify(nextProgress),
+        executionSummary: JSON.stringify(nextSummary),
       },
     });
 
-    if (payload.executionId) {
+    const execIdToUpdate = targetExec?.id || payload.executionId;
+    if (execIdToUpdate) {
       await prisma.syncTaskExecution.updateMany({
-        where: { id: payload.executionId, taskId, tenantId },
+        where: { id: execIdToUpdate, taskId, tenantId },
         data: {
           status: payload.status === 'error' ? 'failed' : payload.status,
-          ...(isTerminal ? { completedAt: now } : {}),
-          ...(payload.processedRecords !== undefined
-            ? { recordsProcessed: payload.processedRecords }
-            : {}),
-          ...(payload.failedRecords !== undefined ? { recordsFailed: payload.failedRecords } : {}),
+          ...(isTerminal ? { completedAt: now, ...(durationMs ? { durationMs } : {}) } : {}),
+          recordsProcessed: processed,
+          recordsSucceeded: Math.max(0, processed - failed),
+          recordsFailed: failed,
           ...(payload.message ? { summary: payload.message } : {}),
           ...(payload.error ? { errorMessage: payload.error } : {}),
         },
       });
+    } else if (task.status === 'pending' && !task.currentExecutionId) {
+      await prisma.syncTaskExecution.create({
+        data: {
+          tenantId,
+          taskId,
+          status: payload.status === 'error' ? 'failed' : payload.status,
+          triggerType: 'webhook',
+          startedAt: now,
+          ...(isTerminal ? { completedAt: now } : {}),
+          recordsProcessed: processed,
+          recordsSucceeded: Math.max(0, processed - failed),
+          recordsFailed: failed,
+          summary: payload.message || 'Callback execution recorded',
+          errorMessage: payload.error || null,
+          details: JSON.stringify({ claimedFromPending: true, data: payload.data }),
+        },
+      });
+    }
+
+    wsService.broadcastToTenant(tenantId, 'sync:task:updated', {
+      taskId,
+      status: persistedStatus,
+      executionId: effectiveExecId,
+      progress: nextProgress.progress,
+      message: nextProgress.message,
+    });
+
+    if (isTerminal && (payload.status === 'completed' || payload.status === 'failed' || payload.status === 'error')) {
+      outgoingWebhooksService
+        .triggerEvent(
+          tenantId,
+          payload.status === 'completed' ? 'task.completed' : 'task.failed',
+          {
+            taskId,
+            taskName: task.name,
+            executionId: effectiveExecId,
+            status: payload.status,
+            recordsProcessed: processed,
+            recordsFailed: failed,
+            message: payload.message,
+            error: payload.error,
+          }
+        )
+        .catch(() => {});
     }
 
     return this.getTaskById(tenantId, taskId);
@@ -857,6 +1160,201 @@ export class SyncTasksService {
       totalConnections,
       connectedConnections,
       activeOperations,
+    };
+  }
+
+  public async executeFromWebhook(
+    tenantId: string,
+    params: {
+      taskTypeId?: string | null;
+      connectionId?: string | null;
+      webhookEndpointId: string;
+      platform: string;
+      payload: unknown;
+    }
+  ): Promise<{ taskId: string; status: string; executionId?: string }> {
+    await ensureTenantSyncDefaults(tenantId);
+
+    const taskType = params.taskTypeId
+      ? await prisma.syncTaskType.findFirst({ where: { id: params.taskTypeId, tenantId } })
+      : await prisma.syncTaskType.findFirst({
+          where: { tenantId, isActive: true },
+          orderBy: { usageCount: 'desc' },
+        });
+
+    if (!taskType) {
+      throw new SyncHttpError(400, 'No active task type found for webhook execution');
+    }
+
+    const sourceConn = params.connectionId
+      ? await prisma.syncConnection.findFirst({ where: { id: params.connectionId, tenantId } })
+      : null;
+
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const createdTask = await this.createTask(tenantId, {
+      name: `Webhook ${params.platform}: ${taskType.name} (${timestamp})`,
+      description: `Automatic execution triggered by incoming ${params.platform} webhook`,
+      schedule: 'webhook',
+      executionType: 'webhook',
+      enabled: true,
+      taskTypeId: taskType.id,
+      sourceConnectionId: sourceConn?.id || null,
+      sourceChannelId: sourceConn?.channelId || null,
+      configuration: {
+        webhookEndpointId: params.webhookEndpointId,
+        platform: params.platform,
+        webhookPayload: params.payload,
+        receivedAt: new Date().toISOString(),
+      },
+    });
+
+    await prisma.syncTask.update({
+      where: { id: createdTask.id },
+      data: { status: 'pending' },
+    });
+
+    const runResult = await this.runTask(tenantId, createdTask.id, {
+      triggerType: 'webhook',
+    });
+
+    return {
+      taskId: createdTask.id,
+      status: runResult.status,
+      executionId: runResult.executionId,
+    };
+  }
+
+  public async redispatchPendingWebhookTasks(tenantId: string, limit = 25) {
+    const pendingTasks = await prisma.syncTask.findMany({
+      where: {
+        tenantId,
+        executionType: 'webhook',
+        status: 'pending',
+        enabled: true,
+      },
+      orderBy: { createdAt: 'asc' },
+      take: Math.min(50, Math.max(1, limit)),
+    });
+
+    const results: Array<{ taskId: string; status: string; success: boolean; message: string }> = [];
+    for (const t of pendingTasks) {
+      try {
+        const res = await this.runTask(tenantId, t.id, { triggerType: 'webhook' });
+        results.push({
+          taskId: t.id,
+          status: res.status,
+          success: res.success,
+          message: res.message,
+        });
+      } catch (err: any) {
+        results.push({
+          taskId: t.id,
+          status: 'failed',
+          success: false,
+          message: err?.message || 'Redispatch failed',
+        });
+      }
+    }
+
+    return {
+      found: pendingTasks.length,
+      redispatched: results.length,
+      succeeded: results.filter((r) => r.success).length,
+      failed: results.filter((r) => !r.success).length,
+      results,
+    };
+  }
+
+  public async purgeWebhookExecutions(tenantId: string, olderThanDays = 7) {
+    const cutoff = new Date(Date.now() - Math.max(1, olderThanDays) * 86_400_000);
+    const deleted = await prisma.syncTask.deleteMany({
+      where: {
+        tenantId,
+        executionType: 'webhook',
+        status: { in: ['completed', 'failed', 'error', 'cancelled'] },
+        updatedAt: { lt: cutoff },
+      },
+    });
+    return {
+      purgedCount: deleted.count,
+      olderThanDays: Math.max(1, olderThanDays),
+      cutoff: cutoff.toISOString(),
+    };
+  }
+
+  public async saveTaskFile(
+    tenantId: string,
+    taskId: string,
+    input: {
+      fileName: string;
+      content: string;
+      encoding?: string;
+      delimiter?: string;
+      quote?: string;
+      batchSize?: number;
+    }
+  ) {
+    const task = await prisma.syncTask.findFirst({ where: { id: taskId, tenantId } });
+    if (!task) {
+      throw new SyncHttpError(404, `Sync task "${taskId}" not found`);
+    }
+    if (!input.fileName?.trim() || input.content === undefined) {
+      throw new SyncHttpError(400, 'fileName and content are required');
+    }
+
+    const safeBaseName = path.basename(input.fileName.trim()).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const tenantDir = path.resolve(SYNC_UPLOAD_ROOT, tenantId.replace(/[^a-zA-Z0-9._-]/g, '_'));
+    await fs.mkdir(tenantDir, { recursive: true });
+    const storedName = `${taskId}-${Date.now()}-${safeBaseName}`;
+    const fullPath = path.resolve(tenantDir, storedName);
+    if (!fullPath.startsWith(tenantDir)) {
+      throw new SyncHttpError(400, 'Invalid file path');
+    }
+
+    const buffer =
+      input.content.startsWith('base64:')
+        ? Buffer.from(input.content.slice(7), 'base64')
+        : Buffer.from(input.content, 'utf8');
+    await fs.writeFile(fullPath, buffer);
+
+    const ext = path.extname(safeBaseName).toLowerCase().replace('.', '') || 'csv';
+    const nextFileConfig = {
+      ...safeJsonParse<Record<string, unknown>>(task.fileConfig, {}),
+      filePath: fullPath,
+      fileName: safeBaseName,
+      fileType: ext,
+      delimiter: input.delimiter || ';',
+      quote: input.quote || '"',
+      encoding: input.encoding || 'utf-8',
+      batchSize: Number(input.batchSize || 100),
+      sizeBytes: buffer.length,
+      uploadedAt: new Date().toISOString(),
+    };
+
+    return this.updateTask(tenantId, taskId, {
+      fileUrl: `/api/sync/tasks/${taskId}/download-file`,
+      fileConfig: nextFileConfig,
+    });
+  }
+
+  public async getTaskFile(tenantId: string, taskId: string) {
+    const task = await prisma.syncTask.findFirst({ where: { id: taskId, tenantId } });
+    if (!task) {
+      throw new SyncHttpError(404, `Sync task "${taskId}" not found`);
+    }
+    const cfg = safeJsonParse<Record<string, any>>(task.fileConfig, {});
+    const storedPath = cfg.filePath ? path.resolve(String(cfg.filePath)) : null;
+    if (!storedPath || !storedPath.startsWith(SYNC_UPLOAD_ROOT)) {
+      throw new SyncHttpError(404, 'No uploaded file found for this task');
+    }
+    try {
+      await fs.access(storedPath);
+    } catch {
+      throw new SyncHttpError(404, 'Stored file is no longer available on disk');
+    }
+    return {
+      filePath: storedPath,
+      fileName: String(cfg.fileName || path.basename(storedPath)),
     };
   }
 }

@@ -232,14 +232,30 @@ const DEFAULT_TASK_CATEGORIES = [
 ];
 
 const seededTenants = new Set<string>();
+const pendingSeeds = new Map<string, Promise<void>>();
 
 /**
  * Idempotently seeds default environments, channel types, channel versions,
- * task categories, and system task types for a tenant.
+ * task categories, and system task types for a tenant with in-flight deduplication
+ * so concurrent startup requests never trigger P2002 / 409 unique constraint collisions.
  */
 export async function ensureTenantSyncDefaults(tenantId: string): Promise<void> {
   const normalizedTenant = tenantId || 'master';
   if (seededTenants.has(normalizedTenant)) return;
+
+  const existingPromise = pendingSeeds.get(normalizedTenant);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const runPromise = runTenantSeed(normalizedTenant).finally(() => {
+    pendingSeeds.delete(normalizedTenant);
+  });
+  pendingSeeds.set(normalizedTenant, runPromise);
+  return runPromise;
+}
+
+async function runTenantSeed(normalizedTenant: string): Promise<void> {
 
   // 1. Environments
   for (const env of DEFAULT_ENVIRONMENTS) {
@@ -419,38 +435,44 @@ export async function ensureTenantSyncDefaults(tenantId: string): Promise<void> 
     });
     if (existing) continue;
 
-    const created = await prisma.syncTaskType.create({
-      data: {
-        tenantId: normalizedTenant,
-        name: tt.name,
-        description: tt.description,
-        categoryId,
-        icon: tt.icon,
-        color: tt.color,
-        isActive: true,
-        isSystem: true,
-        dataEntityType: tt.dataEntityType,
-        operationType: tt.operationType,
-        direction: tt.direction,
-        requiresFile: false,
-        workflowConfig: JSON.stringify(tt.workflowConfig),
-        supportedChannelTypeIds: JSON.stringify(tt.supportedChannelTypeIds),
-        supportedChannelVersionIds: '[]',
-        executionConfig: JSON.stringify({
-          timeoutMinutes: 15,
-          retryAttempts: 3,
-          retryDelayMinutes: 2,
-          concurrentExecutions: 1,
-          priority: 'normal',
-        }),
-        monitoringConfig: JSON.stringify({
-          successThreshold: 95,
-          errorThreshold: 5,
-          enableAlerts: true,
-        }),
-        version: '1.0.0',
-      },
-    });
+    let created: any;
+    try {
+      created = await prisma.syncTaskType.create({
+        data: {
+          tenantId: normalizedTenant,
+          name: tt.name,
+          description: tt.description,
+          categoryId,
+          icon: tt.icon,
+          color: tt.color,
+          isActive: true,
+          isSystem: true,
+          dataEntityType: tt.dataEntityType,
+          operationType: tt.operationType,
+          direction: tt.direction,
+          requiresFile: false,
+          workflowConfig: JSON.stringify(tt.workflowConfig),
+          supportedChannelTypeIds: JSON.stringify(tt.supportedChannelTypeIds),
+          supportedChannelVersionIds: '[]',
+          executionConfig: JSON.stringify({
+            timeoutMinutes: 15,
+            retryAttempts: 3,
+            retryDelayMinutes: 2,
+            concurrentExecutions: 1,
+            priority: 'normal',
+          }),
+          monitoringConfig: JSON.stringify({
+            successThreshold: 95,
+            errorThreshold: 5,
+            enableAlerts: true,
+          }),
+          version: '1.0.0',
+        },
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') continue;
+      throw err;
+    }
 
     for (const p of tt.parameters) {
       await prisma.syncTaskTypeParameter.create({
@@ -466,6 +488,8 @@ export async function ensureTenantSyncDefaults(tenantId: string): Promise<void> 
           description: p.description,
           order: p.order,
         },
+      }).catch((e: any) => {
+        if (e?.code !== 'P2002') throw e;
       });
     }
   }
@@ -475,4 +499,5 @@ export async function ensureTenantSyncDefaults(tenantId: string): Promise<void> 
 
 export function resetSeededTenantsCache(): void {
   seededTenants.clear();
+  pendingSeeds.clear();
 }

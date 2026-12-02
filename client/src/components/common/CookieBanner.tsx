@@ -11,24 +11,53 @@ export const CookieBanner: React.FC = () => {
 
   useEffect(() => {
     const consent = localStorage.getItem('dama_cookie_consent');
-    if (!consent) {
+    if (consent) {
+      try {
+        const parsed = JSON.parse(consent);
+        if (typeof parsed.analytics === 'boolean') setAnalyticsEnabled(parsed.analytics);
+      } catch {}
+    } else {
       const timer = setTimeout(() => setIsVisible(true), 1200);
       return () => clearTimeout(timer);
     }
   }, []);
 
+  useEffect(() => {
+    const handleOpenCookieBanner = () => {
+      try {
+        const saved = localStorage.getItem('dama_cookie_consent');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (typeof parsed.analytics === 'boolean') setAnalyticsEnabled(parsed.analytics);
+        }
+      } catch {}
+      setShowConfig(true);
+      setIsVisible(true);
+    };
+    window.addEventListener('dama:open-cookie-banner', handleOpenCookieBanner);
+    return () => window.removeEventListener('dama:open-cookie-banner', handleOpenCookieBanner);
+  }, []);
+
+  const persistCookieConsent = (analytics: boolean) => {
+    const payload = { technical: true, analytics, timestamp: new Date().toISOString() };
+    localStorage.setItem('dama_cookie_consent', JSON.stringify(payload));
+    window.dispatchEvent(new CustomEvent('dama:cookie-consent-updated', { detail: payload }));
+  };
+
   const handleAcceptAll = () => {
-    localStorage.setItem('dama_cookie_consent', JSON.stringify({ technical: true, analytics: true, timestamp: new Date().toISOString() }));
+    setAnalyticsEnabled(true);
+    persistCookieConsent(true);
     setIsVisible(false);
   };
 
   const handleRejectNonEssential = () => {
-    localStorage.setItem('dama_cookie_consent', JSON.stringify({ technical: true, analytics: false, timestamp: new Date().toISOString() }));
+    setAnalyticsEnabled(false);
+    persistCookieConsent(false);
     setIsVisible(false);
   };
 
   const handleSavePreferences = () => {
-    localStorage.setItem('dama_cookie_consent', JSON.stringify({ technical: true, analytics: analyticsEnabled, timestamp: new Date().toISOString() }));
+    persistCookieConsent(analyticsEnabled);
     setIsVisible(false);
   };
 
@@ -41,9 +70,9 @@ export const CookieBanner: React.FC = () => {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="pointer-events-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-8 max-w-lg w-full relative overflow-hidden"
+            className="pointer-events-auto glass-modal rounded-2xl p-6 sm:p-8 max-w-lg w-full relative overflow-hidden"
           >
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-emerald-500" />
+            <div className="absolute top-0 left-0 w-full h-1.5 brand-gradient" />
 
             <div className="flex flex-col items-center text-center">
               <div className="w-14 h-14 bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 rounded-2xl flex items-center justify-center mb-4 border border-blue-100 dark:border-blue-900/50">
@@ -116,14 +145,14 @@ export const CookieBanner: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full">
                   <button
                     onClick={handleAcceptAll}
-                    className="w-full px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition-all active:scale-[0.98] border border-blue-600 flex items-center justify-center gap-1.5"
+                    className="w-full px-4 py-2.5 brand-solid-gradient hover:opacity-95 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-brand transition-all active:scale-[0.98] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Check className="w-4 h-4" />
                     {t('cookies.acceptAll', 'Aceptar Todas')}
                   </button>
                   <button
                     onClick={handleRejectNonEssential}
-                    className="w-full px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition-all active:scale-[0.98] border border-slate-300 dark:border-slate-700 flex items-center justify-center gap-1.5"
+                    className="w-full px-4 py-2.5 glass-soft hover:bg-white/90 dark:hover:bg-white/10 text-[#0A1730] dark:text-[#F8FAFC] text-xs sm:text-sm font-semibold rounded-xl transition-all active:scale-[0.98] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                     {t('cookies.rejectAll', 'Rechazar Opcionales')}
@@ -133,14 +162,14 @@ export const CookieBanner: React.FC = () => {
                 {showConfig ? (
                   <button
                     onClick={handleSavePreferences}
-                    className="w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl transition-all"
+                    className="w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl transition-all cursor-pointer"
                   >
                     {t('cookies.savePreferences', 'Guardar Configuración')}
                   </button>
                 ) : (
                   <button
                     onClick={() => setShowConfig(true)}
-                    className="w-full px-4 py-2 bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-400 text-xs font-medium rounded-xl border border-dashed border-slate-300 dark:border-slate-700 transition-all flex items-center justify-center gap-1.5"
+                    className="w-full px-4 py-2 glass-soft hover:bg-white/80 dark:hover:bg-white/10 text-[#334155] dark:text-[#CBD5E1] text-xs font-medium rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Settings className="w-3.5 h-3.5" />
                     {t('cookies.customize', 'Personalizar Cookies')}

@@ -78,7 +78,7 @@ export class PrestaShopConnector implements IPlatformConnector<PrestashopConfig>
     };
   }
 
-  public async testConnection(override?: Partial<PrestashopConfig>): Promise<ConnectionTestResult> {
+  public async testConnection(override?: Partial<PrestashopConfig> & { skipSslVerify?: boolean }): Promise<ConnectionTestResult> {
     const cfg = this.getConfig(override);
     if (!cfg.storeUrl) {
       return { success: false, message: 'Falta la URL de la tienda PrestaShop.' };
@@ -96,19 +96,57 @@ export class PrestaShopConnector implements IPlatformConnector<PrestashopConfig>
       return { success: false, message: 'La URL de la tienda PrestaShop no tiene un formato válido.' };
     }
 
-    const tokenInfo = await this.authenticateAdminApi(cfg);
-    const classicProbe = await IntegrationHttpClient.request({
-      url: PrestaShopWebserviceProtocol.buildWebserviceUrl(cfg.storeUrl, 'shops', {
-        wsKey: cfg.wsKey,
-        display: ['id', 'name'],
-        limit: { offset: 0, count: 1 },
-      }),
-      method: 'GET',
-      headers: this.getClassicAuthHeaders(cfg),
-      timeoutMs: 3000,
-    });
+    const skipSslVerify = Boolean((override as any)?.skipSslVerify);
+    const hasAdminCreds = Boolean(cfg.adminClientId && (cfg.adminClientSecret || cfg.hasAdminClientSecret));
+    const tokenInfo = hasAdminCreds
+      ? await IntegrationHttpClient.getOAuth2ClientCredentialsToken({
+          cacheKey: `prestashop:admin:${cfg.storeUrl.replace(/\/$/, '')}:${cfg.adminClientId}`,
+          tokenUrl: `${cfg.storeUrl.replace(/\/$/, '')}/admin-api/access_token`,
+          clientId: cfg.adminClientId!,
+          clientSecret: cfg.adminClientSecret || '',
+          scope: 'product_read product_write shop_read',
+          skipSslVerify,
+        })
+      : { accessToken: '', fromCache: false, simulated: true, error: undefined };
+
+    const hasClassic = Boolean(cfg.wsKey || cfg.hasWsKey);
+    const classicProbe = hasClassic
+      ? await IntegrationHttpClient.request({
+          url: PrestaShopWebserviceProtocol.buildWebserviceUrl(cfg.storeUrl, 'shops', {
+            wsKey: cfg.wsKey,
+            display: ['id', 'name'],
+            limit: { offset: 0, count: 1 },
+          }),
+          method: 'GET',
+          headers: this.getClassicAuthHeaders(cfg),
+          timeoutMs: 5000,
+          skipSslVerify,
+        })
+      : { ok: false, statusCode: 0, offlineFallback: true, rawBody: 'Not probed', latencyMs: 0 };
+
+    const adminOk = hasAdminCreds && !tokenInfo.simulated;
+    const classicOk = hasClassic && !classicProbe.offlineFallback && classicProbe.ok;
+    const verified = (hasAdminCreds && adminOk) || (hasClassic && classicOk);
 
     const current = IntegrationsConfigStore.loadConfig();
+    if (!verified) {
+      const reasons: string[] = [];
+      if (hasClassic && !classicOk) {
+        reasons.push(
+          classicProbe.offlineFallback
+            ? `Webservice Classic inaccesible (${classicProbe.rawBody})`
+            : `Webservice Classic rechazado (HTTP ${classicProbe.statusCode})`
+        );
+      }
+      if (hasAdminCreds && !adminOk) {
+        reasons.push(tokenInfo.error || 'OAuth2 Admin API fallido');
+      }
+      const errMsg = `Fallo verificando PrestaShop en ${cfg.storeUrl}: ${reasons.join(' | ')}`;
+      current.prestashop = { ...current.prestashop!, ...cfg, status: 'error', lastError: errMsg };
+      IntegrationsConfigStore.saveConfig(current);
+      return { success: false, latencyMs: classicProbe.latencyMs, message: errMsg };
+    }
+
     current.prestashop = {
       ...current.prestashop!,
       ...cfg,
@@ -121,10 +159,12 @@ export class PrestaShopConnector implements IPlatformConnector<PrestashopConfig>
 
     return {
       success: true,
-      latencyMs: classicProbe.latencyMs || 28,
-      message: `Conexión Dual verificada con PrestaShop en ${cfg.storeUrl}`,
+      latencyMs: classicProbe.latencyMs || 1,
+      message: `Conexión real verificada con PrestaShop en ${cfg.storeUrl}`,
       details: {
         architecture: 'Dual Parallel API (Classic Webservice /api/ + PrestaShop 9 Admin API /admin-api/)',
+        classicVerified: classicOk,
+        adminApiVerified: adminOk,
         classicWebserviceResources: PRESTASHOP_CLASSIC_WEBSERVICE_69_RESOURCES.length,
         adminApiDomains: PRESTASHOP_ADMIN_API_33_DOMAINS.length,
         oauthTokenCached: tokenInfo.fromCache,

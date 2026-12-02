@@ -84,9 +84,11 @@ export function validateConnectionCredentials(
       if (!credentials.host || typeof credentials.host !== 'string') {
         errors.push('Database credentials require a valid host');
       }
-      const port = Number(credentials.port);
-      if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        errors.push('Database credentials require a valid port between 1 and 65535');
+      if (credentials.port !== undefined && credentials.port !== '') {
+        const port = Number(credentials.port);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) {
+          errors.push('Database credentials require a valid port between 1 and 65535');
+        }
       }
       if (!credentials.username || typeof credentials.username !== 'string') {
         errors.push('Database credentials require a username');
@@ -102,9 +104,11 @@ export function validateConnectionCredentials(
       if (!credentials.host || typeof credentials.host !== 'string') {
         errors.push(`${connectionType.toUpperCase()} credentials require a valid host`);
       }
-      const port = Number(credentials.port);
-      if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        errors.push(`${connectionType.toUpperCase()} credentials require a valid port between 1 and 65535`);
+      if (credentials.port !== undefined && credentials.port !== '') {
+        const port = Number(credentials.port);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) {
+          errors.push(`${connectionType.toUpperCase()} credentials require a valid port between 1 and 65535`);
+        }
       }
       if (!credentials.username || typeof credentials.username !== 'string') {
         errors.push(`${connectionType.toUpperCase()} credentials require a username`);
@@ -133,8 +137,8 @@ export function validateConnectionCredentials(
       if (!credentials.path || typeof credentials.path !== 'string') {
         errors.push('File credentials require a path');
       }
-      if (!credentials.format || typeof credentials.format !== 'string') {
-        errors.push('File credentials require a format (e.g. csv, json, xml)');
+      if (credentials.format !== undefined && typeof credentials.format !== 'string') {
+        errors.push('File credentials format must be a string (e.g. csv, json, xml)');
       }
       break;
     }

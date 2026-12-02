@@ -1,41 +1,92 @@
-import React, { useState, useEffect } from 'react';
-import { motion, Variants } from 'framer-motion';
+import React, { useState, useEffect, useMemo } from 'react';
+import { motion } from 'framer-motion';
 import {
   TrendingUp,
-  DollarSign,
-  Users,
-  CheckSquare,
-  ArrowUpRight,
-  Plus,
   Briefcase,
   ExternalLink,
   GripVertical,
   ChevronUp,
   ChevronDown,
   RotateCcw,
-  Sparkles,
+  Plus,
   Building2,
   Receipt,
   MessageSquare,
   BarChart3,
-  CheckCircle2,
   Clock,
-  Layers,
-  Sun,
-  Sunset,
-  Moon,
-  Calendar,
+  DollarSign,
 } from 'lucide-react';
 import { apiRequest } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { AnimatedCounter } from '../components/ui/AnimatedCounter';
-import { AnimatedIcon } from '../components/ui/AnimatedIcon';
 import { BarChart } from '../components/ui/Charts';
-import { GradientText } from '../components/ui/reactbits/GradientText';
+import { StatusPill } from '../components/ui/StatusPill';
+import { KpiStatCard } from '../components/dashboard/KpiStatCard';
+import {
+  RevenueAreaChartCard,
+  MonthlyRevenuePoint,
+} from '../components/dashboard/RevenueAreaChartCard';
+import {
+  TrafficSourceDonutCard,
+  TrafficSourceItem,
+} from '../components/dashboard/TrafficSourceDonutCard';
+import {
+  RecentTransactionsCard,
+  DashboardTransactionRow,
+} from '../components/dashboard/RecentTransactionsCard';
+import { MonthlyGoalCard } from '../components/dashboard/MonthlyGoalCard';
 
-const DEFAULT_WIDGETS = ['kpis', 'cashflow_forecast', 'pipeline_chart', 'recent_tasks', 'top_deals', 'quick_actions'];
+const DEFAULT_WIDGETS = [
+  'kpis',
+  'pipeline_chart',
+  'cashflow_forecast',
+  'recent_tasks',
+  'top_deals',
+  'quick_actions',
+];
+
+type TimeframeOption = 'today' | 'thisWeek' | 'thisMonth' | 'last30' | 'thisQuarter' | 'thisYear' | 'all';
+
+function isDateInTimeframe(dateValue: string | Date | undefined | null, timeframe: TimeframeOption): boolean {
+  if (timeframe === 'all' || !dateValue) return true;
+  const d = new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+
+  if (timeframe === 'today') {
+    return (
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate()
+    );
+  }
+  if (timeframe === 'thisWeek') {
+    const startOfWeek = new Date(now);
+    const day = now.getDay() || 7; // Mon=1 .. Sun=7
+    startOfWeek.setDate(now.getDate() - (day - 1));
+    startOfWeek.setHours(0, 0, 0, 0);
+    return d >= startOfWeek && d <= now;
+  }
+  if (timeframe === 'last30') {
+    const d30 = new Date(now.getTime() - 30 * 86400000);
+    return d >= d30;
+  }
+  if (timeframe === 'thisMonth') {
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  }
+  if (timeframe === 'thisQuarter') {
+    const qStartMonth = Math.floor(now.getMonth() / 3) * 3;
+    const qStart = new Date(now.getFullYear(), qStartMonth, 1);
+    return d >= qStart;
+  }
+  if (timeframe === 'thisYear') {
+    return d.getFullYear() === now.getFullYear();
+  }
+  return true;
+}
+
+const DARK_BLUE_SERIES_PALETTE = ['#0F2D6B', '#1D4ED8', '#0E7490', '#3B82F6', '#475569'];
 
 export const Dashboard: React.FC<{ onNavigate: (route: string) => void }> = ({ onNavigate }) => {
   const { t } = useLanguage();
@@ -43,23 +94,30 @@ export const Dashboard: React.FC<{ onNavigate: (route: string) => void }> = ({ o
   const toast = useToast();
 
   const [pipelineData, setPipelineData] = useState<any>(null);
+  const [salesReport, setSalesReport] = useState<any>(null);
   const [tasks, setTasks] = useState<any[]>([]);
   const [contactsCount, setContactsCount] = useState(0);
+  const [invoices, setInvoices] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [chartView, setChartView] = useState<'bars' | 'list'>('bars');
+  const [areaComparisonMode, setAreaComparisonMode] = useState<'expenses' | 'lastYear'>('expenses');
+  const [donutMode, setDonutMode] = useState<'invoices' | 'pipeline'>('invoices');
 
-  const [timeframe, setTimeframe] = useState<'today' | 'thisWeek' | 'thisMonth' | 'thisQuarter' | 'thisYear'>('thisMonth');
-  const [invoices, setInvoices] = useState<any[]>([]);
+  const [timeframe, setTimeframe] = useState<TimeframeOption>(() => {
+    const saved = localStorage.getItem('dama_active_timeframe') as TimeframeOption | null;
+    if (saved && ['today', 'thisWeek', 'thisMonth', 'last30', 'thisQuarter', 'thisYear', 'all'].includes(saved)) {
+      return saved;
+    }
+    return 'thisYear';
+  });
 
   // Drag and drop state
   const [widgets, setWidgets] = useState<string[]>(DEFAULT_WIDGETS);
   const [draggedWidget, setDraggedWidget] = useState<string | null>(null);
   const [dragOverWidget, setDragOverWidget] = useState<string | null>(null);
 
-  // Sync widgets with user preferences on mount / change
   useEffect(() => {
     if (user?.preferences?.dashboardWidgets && Array.isArray(user.preferences.dashboardWidgets)) {
-      // Ensure all current widgets are included even if schema updated
       const saved = user.preferences.dashboardWidgets.filter((w) => DEFAULT_WIDGETS.includes(w));
       const missing = DEFAULT_WIDGETS.filter((w) => !saved.includes(w));
       setWidgets([...saved, ...missing]);
@@ -69,98 +127,298 @@ export const Dashboard: React.FC<{ onNavigate: (route: string) => void }> = ({ o
   }, [user?.preferences?.dashboardWidgets]);
 
   useEffect(() => {
+    const onTopbarTimeframe = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (!detail?.range) return;
+      if (['today', 'thisWeek', 'thisMonth', 'last30', 'thisQuarter', 'thisYear', 'all'].includes(detail.range)) {
+        setTimeframe(detail.range);
+      }
+    };
+    window.addEventListener('dama:timeframe-change', onTopbarTimeframe);
+    return () => window.removeEventListener('dama:timeframe-change', onTopbarTimeframe);
+  }, []);
+
+  useEffect(() => {
     async function loadData() {
       setIsLoading(true);
-      const [resPipeline, resTasks, resContacts, resInvoices] = await Promise.all([
+      const [resPipeline, resTasks, resContacts, resInvoices, resSales] = await Promise.all([
         apiRequest('/deals/pipeline'),
         apiRequest('/projects/tasks/all'),
         apiRequest('/contacts?limit=1'),
         apiRequest('/invoices?limit=100'),
+        apiRequest('/reports/sales').catch(() => ({ success: false, data: null as any })),
       ]);
 
       if (resPipeline.success) setPipelineData(resPipeline.data);
       if (resTasks.success) setTasks(resTasks.data || []);
       if (resContacts.success) setContactsCount(resContacts.pagination?.total || 0);
       if (resInvoices.success && resInvoices.data) setInvoices(resInvoices.data);
+      if (resSales.success && resSales.data) setSalesReport(resSales.data);
 
       setIsLoading(false);
     }
     loadData();
   }, []);
 
-  const totalValue = pipelineData?.summary?.totalValue || 0;
-  const wonValue = pipelineData?.summary?.wonValue || 0;
-  const activeDeals = pipelineData?.summary?.totalDeals || 0;
-  const pendingTasks = tasks.filter((t) => t.status !== 'DONE').length;
+  // Real DB timeframe filtering (no synthetic multipliers)
+  const filteredInvoices = useMemo(
+    () => invoices.filter((inv) => isDateInTimeframe(inv.issueDate || inv.createdAt, timeframe)),
+    [invoices, timeframe]
+  );
 
-  // Conversion rate
-  const conversionRate = activeDeals > 0 ? Math.min(100, Math.round((wonValue / (totalValue || 1)) * 100)) : 24;
+  const allDeals = useMemo(() => {
+    return (pipelineData?.stages || [])
+      .flatMap((stage: any) =>
+        (stage.deals || []).map((deal: any) => ({
+          ...deal,
+          stageName: stage.name,
+          stageColor: stage.color,
+        }))
+      )
+      .sort((a: any, b: any) => (b.value || 0) - (a.value || 0));
+  }, [pipelineData]);
 
-  // Cashflow forecast calculation based on pending invoices & pipeline
-  const pendingInvoicesList = invoices.filter((inv) => inv.status === 'SENT' || inv.status === 'OVERDUE');
-  const now = Date.now();
-  const d30 = now + 30 * 86400000;
-  const d60 = now + 60 * 86400000;
-  const d90 = now + 90 * 86400000;
+  const filteredDeals = useMemo(
+    () => allDeals.filter((d: any) => isDateInTimeframe(d.createdAt, timeframe)),
+    [allDeals, timeframe]
+  );
 
-  const forecastNext30 = pendingInvoicesList
-    .filter((inv) => new Date(inv.dueDate || inv.createdAt).getTime() <= d30)
-    .reduce((sum, inv) => sum + (inv.total || 0), 0) + (pipelineData?.summary?.weightedValue || 0) * 0.4;
+  const totalValue = useMemo(
+    () => filteredDeals.reduce((sum: number, d: any) => sum + Number(d.value || 0), 0),
+    [filteredDeals]
+  );
+  const wonDealsList = useMemo(
+    () => filteredDeals.filter((d: any) => d.status === 'WON'),
+    [filteredDeals]
+  );
+  const lostDealsList = useMemo(
+    () => filteredDeals.filter((d: any) => d.status === 'LOST'),
+    [filteredDeals]
+  );
+  const wonValue = useMemo(
+    () => wonDealsList.reduce((sum: number, d: any) => sum + Number(d.value || 0), 0),
+    [wonDealsList]
+  );
+  const activeDealsCount = filteredDeals.length;
 
-  const forecast30to60 = pendingInvoicesList
-    .filter((inv) => {
-      const t = new Date(inv.dueDate || inv.createdAt).getTime();
-      return t > d30 && t <= d60;
-    })
-    .reduce((sum, inv) => sum + (inv.total || 0), 0) + (pipelineData?.summary?.weightedValue || 0) * 0.35;
+  const paidInvoices = useMemo(
+    () => filteredInvoices.filter((inv) => inv.status === 'PAID'),
+    [filteredInvoices]
+  );
+  const paidInvoicesTotal = useMemo(
+    () => paidInvoices.reduce((sum, inv) => sum + Number(inv.total || 0), 0),
+    [paidInvoices]
+  );
+  const totalInvoicedAmount = useMemo(
+    () => filteredInvoices.reduce((sum, inv) => sum + Number(inv.total || 0), 0),
+    [filteredInvoices]
+  );
 
-  const forecast60to90 = pendingInvoicesList
-    .filter((inv) => {
-      const t = new Date(inv.dueDate || inv.createdAt).getTime();
-      return t > d60 && t <= d90;
-    })
-    .reduce((sum, inv) => sum + (inv.total || 0), 0) + (pipelineData?.summary?.weightedValue || 0) * 0.25;
+  const conversionRate = useMemo(() => {
+    const closedTotal = wonDealsList.length + lostDealsList.length;
+    if (closedTotal > 0) return Number(((wonDealsList.length / closedTotal) * 100).toFixed(1));
+    if (activeDealsCount > 0) return Number(((wonDealsList.length / activeDealsCount) * 100).toFixed(1));
+    return 0;
+  }, [wonDealsList.length, lostDealsList.length, activeDealsCount]);
+
+  const avgInvoiceTicket = useMemo(
+    () => (filteredInvoices.length > 0 ? totalInvoicedAmount / filteredInvoices.length : 0),
+    [filteredInvoices.length, totalInvoicedAmount]
+  );
+
+  const dbContactsTotal = salesReport?.contactStats?.total ?? contactsCount;
+  const dbLeadsCount = salesReport?.contactStats?.leads ?? 0;
+  const dbCompaniesCount = salesReport?.contactStats?.companies ?? 0;
+
+  // Real DB monthly series (zero mocked arrays)
+  const monthlySeries = useMemo(() => salesReport?.monthlyComparison || [], [salesReport]);
+
+  const revenueSparkline = useMemo(
+    () => monthlySeries.map((m: any) => Number(m.billed || m.thisYear || 0)),
+    [monthlySeries]
+  );
+  const dealsSparkline = useMemo(
+    () => monthlySeries.map((m: any) => Number(m.dealsValue || 0)),
+    [monthlySeries]
+  );
+  const stageSparkline = useMemo(
+    () => (pipelineData?.stages || []).map((s: any) => Number(s.metrics?.count || 0)),
+    [pipelineData]
+  );
+  const avgTicketSparkline = useMemo(
+    () =>
+      monthlySeries.map((m: any) =>
+        m.invoiceCount > 0 ? Number(m.billed || 0) / m.invoiceCount : 0
+      ),
+    [monthlySeries]
+  );
+
+  const areaChartData: MonthlyRevenuePoint[] = useMemo(() => {
+    return monthlySeries.map((m: any) => ({
+      month: m.month,
+      primary: Number(m.thisYear || 0),
+      secondary: Number(areaComparisonMode === 'expenses' ? m.expenses || 0 : m.lastYear || 0),
+    }));
+  }, [monthlySeries, areaComparisonMode]);
+
+  // Real DB Donut breakdown
+  const donutSources: TrafficSourceItem[] = useMemo(() => {
+    if (donutMode === 'invoices') {
+      const counts = {
+        PAID: filteredInvoices.filter((i) => i.status === 'PAID').length,
+        SENT: filteredInvoices.filter((i) => i.status === 'SENT').length,
+        OVERDUE: filteredInvoices.filter((i) => i.status === 'OVERDUE').length,
+        DRAFT: filteredInvoices.filter((i) => i.status === 'DRAFT').length,
+      };
+      const total = counts.PAID + counts.SENT + counts.OVERDUE + counts.DRAFT;
+      if (total === 0) return [];
+      return [
+        { label: 'Cobradas', value: counts.PAID, percent: Math.round((counts.PAID / total) * 100), color: '#10B981' },
+        { label: 'Enviadas', value: counts.SENT, percent: Math.round((counts.SENT / total) * 100), color: '#1D4ED8' },
+        { label: 'Vencidas', value: counts.OVERDUE, percent: Math.round((counts.OVERDUE / total) * 100), color: '#F43F5E' },
+        { label: 'Borradores', value: counts.DRAFT, percent: Math.round((counts.DRAFT / total) * 100), color: '#64748B' },
+      ].filter((item) => item.value > 0);
+    }
+
+    const stages = pipelineData?.stages || [];
+    const totalDeals = stages.reduce((sum: number, s: any) => sum + Number(s.metrics?.count || 0), 0);
+    if (totalDeals === 0) return [];
+    return stages
+      .map((s: any, idx: number) => {
+        const count = Number(s.metrics?.count || 0);
+        return {
+          label: s.name,
+          value: count,
+          percent: Math.round((count / totalDeals) * 100),
+          color: DARK_BLUE_SERIES_PALETTE[idx % DARK_BLUE_SERIES_PALETTE.length],
+        };
+      })
+      .filter((s: TrafficSourceItem) => s.value > 0);
+  }, [donutMode, filteredInvoices, pipelineData]);
+
+  const donutTotalLabel = useMemo(() => {
+    if (donutMode === 'invoices') return String(filteredInvoices.length);
+    const totalDeals = (pipelineData?.stages || []).reduce(
+      (sum: number, s: any) => sum + Number(s.metrics?.count || 0),
+      0
+    );
+    return String(totalDeals);
+  }, [donutMode, filteredInvoices.length, pipelineData]);
+
+  // Real DB Recent Invoices / Transactions Table
+  const transactionRows: DashboardTransactionRow[] = useMemo(() => {
+    return [...filteredInvoices]
+      .sort(
+        (a, b) =>
+          new Date(b.issueDate || b.createdAt || 0).getTime() -
+          new Date(a.issueDate || a.createdAt || 0).getTime()
+      )
+      .slice(0, 6)
+      .map((inv) => {
+        const statusUpper = String(inv.status || 'DRAFT').toUpperCase();
+        const statusTone =
+          statusUpper === 'PAID'
+            ? 'emerald'
+            : statusUpper === 'SENT'
+            ? 'amber'
+            : statusUpper === 'OVERDUE'
+            ? 'rose'
+            : 'neutral';
+        const statusLabel =
+          statusUpper === 'PAID'
+            ? 'Cobrada'
+            : statusUpper === 'SENT'
+            ? 'Enviada'
+            : statusUpper === 'OVERDUE'
+            ? 'Vencida'
+            : statusUpper === 'CANCELLED'
+            ? 'Anulada'
+            : 'Borrador';
+
+        const customerName =
+          inv.company?.name ||
+          (inv.contact ? `${inv.contact.firstName || ''} ${inv.contact.lastName || ''}`.trim() : '') ||
+          'Cliente sin asignar';
+        const customerEmail = inv.company?.email || inv.contact?.email || '—';
+        const dt = new Date(inv.issueDate || inv.createdAt || Date.now());
+        const dateLabel = dt.toLocaleDateString('es-ES', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        });
+
+        return {
+          id: inv.id,
+          customerName,
+          customerEmail,
+          planOrDoc: inv.invoiceNumber || inv.title || 'Factura',
+          dateLabel,
+          statusLabel,
+          statusTone,
+          amount: Number(inv.total || 0),
+        };
+      });
+  }, [filteredInvoices]);
+
+  // Real DB Ratios (Collection + Win Rate + Task Completion)
+  const formatCompactEur = (val: number) =>
+    val >= 1000 ? `€${(val / 1000).toFixed(1)}k` : `€${Math.round(val)}`;
+
+  const collectionRatePercent =
+    totalInvoicedAmount > 0 ? Math.round((paidInvoicesTotal / totalInvoicedAmount) * 100) : 0;
+  const paidInvoicesCountPct =
+    filteredInvoices.length > 0
+      ? Math.round((paidInvoices.length / filteredInvoices.length) * 100)
+      : 0;
+  const doneTasksCount = tasks.filter((t) => t.status === 'DONE').length;
+  const taskCompletionPct =
+    tasks.length > 0 ? Math.round((doneTasksCount / tasks.length) * 100) : 0;
+
+  // Cashflow forecast (30 / 60 / 90 days) from pending invoices & weighted pipeline
+  const pendingInvoicesList = invoices.filter(
+    (inv) => inv.status === 'SENT' || inv.status === 'OVERDUE'
+  );
+  const nowTs = Date.now();
+  const d30 = nowTs + 30 * 86400000;
+  const d60 = nowTs + 60 * 86400000;
+  const d90 = nowTs + 90 * 86400000;
+
+  const weightedOpenPipeline = Number(pipelineData?.summary?.weightedValue || 0);
+  const forecastNext30 =
+    pendingInvoicesList
+      .filter((inv) => new Date(inv.dueDate || inv.createdAt).getTime() <= d30)
+      .reduce((sum, inv) => sum + Number(inv.total || 0), 0) +
+    weightedOpenPipeline * 0.4;
+
+  const forecast30to60 =
+    pendingInvoicesList
+      .filter((inv) => {
+        const ts = new Date(inv.dueDate || inv.createdAt).getTime();
+        return ts > d30 && ts <= d60;
+      })
+      .reduce((sum, inv) => sum + Number(inv.total || 0), 0) +
+    weightedOpenPipeline * 0.35;
+
+  const forecast60to90 =
+    pendingInvoicesList
+      .filter((inv) => {
+        const ts = new Date(inv.dueDate || inv.createdAt).getTime();
+        return ts > d60 && ts <= d90;
+      })
+      .reduce((sum, inv) => sum + Number(inv.total || 0), 0) +
+    weightedOpenPipeline * 0.25;
+
+  const totalForecast90 = Math.max(forecastNext30 + forecast30to60 + forecast60to90, 1);
 
   const stageChartData =
-    pipelineData?.stages?.map((stage: any) => ({
+    pipelineData?.stages?.map((stage: any, idx: number) => ({
       label: stage.name,
       value: stage.metrics.totalValue,
-      color: stage.color,
+      color: DARK_BLUE_SERIES_PALETTE[idx % DARK_BLUE_SERIES_PALETTE.length],
     })) || [];
 
-  // Extract top deals sorted by value
-  const allDeals = (pipelineData?.stages || [])
-    .flatMap((stage: any) =>
-      (stage.deals || []).map((deal: any) => ({
-        ...deal,
-        stageName: stage.name,
-        stageColor: stage.color,
-      }))
-    )
-    .sort((a: any, b: any) => (b.value || 0) - (a.value || 0));
+  const topDeals = filteredDeals.slice(0, 5);
 
-  const topDeals = allDeals.slice(0, 5);
-
-  const containerVariants: Variants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.08,
-      },
-    },
-  };
-
-  const cardVariants: Variants = {
-    hidden: { opacity: 0, y: 15 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: { type: 'spring' as const, stiffness: 350, damping: 25 },
-    },
-  };
-
-  // Reorder helper
   const handleReorder = async (newOrder: string[]) => {
     setWidgets(newOrder);
     const success = await updatePreferences({ dashboardWidgets: newOrder });
@@ -169,7 +427,6 @@ export const Dashboard: React.FC<{ onNavigate: (route: string) => void }> = ({ o
     }
   };
 
-  // Drag and drop handlers
   const handleDragStart = (e: React.DragEvent, widgetId: string) => {
     setDraggedWidget(widgetId);
     e.dataTransfer.setData('text/plain', widgetId);
@@ -179,13 +436,7 @@ export const Dashboard: React.FC<{ onNavigate: (route: string) => void }> = ({ o
   const handleDragOver = (e: React.DragEvent, widgetId: string) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    if (dragOverWidget !== widgetId) {
-      setDragOverWidget(widgetId);
-    }
-  };
-
-  const handleDragLeave = () => {
-    setDragOverWidget(null);
+    if (dragOverWidget !== widgetId) setDragOverWidget(widgetId);
   };
 
   const handleDrop = async (e: React.DragEvent, targetWidgetId: string) => {
@@ -195,24 +446,20 @@ export const Dashboard: React.FC<{ onNavigate: (route: string) => void }> = ({ o
       setDraggedWidget(null);
       return;
     }
-
     const currentOrder = [...widgets];
     const fromIndex = currentOrder.indexOf(draggedWidget);
     const toIndex = currentOrder.indexOf(targetWidgetId);
-
     if (fromIndex !== -1 && toIndex !== -1) {
       currentOrder.splice(fromIndex, 1);
       currentOrder.splice(toIndex, 0, draggedWidget);
       await handleReorder(currentOrder);
     }
-
     setDraggedWidget(null);
   };
 
   const moveWidget = async (index: number, direction: 'up' | 'down') => {
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= widgets.length) return;
-
     const newOrder = [...widgets];
     const [moved] = newOrder.splice(index, 1);
     newOrder.splice(targetIndex, 0, moved);
@@ -224,481 +471,579 @@ export const Dashboard: React.FC<{ onNavigate: (route: string) => void }> = ({ o
     toast.info('Diseño restablecido', 'Se ha recuperado el orden predeterminado de las tarjetas.');
   };
 
-  // Widget Renderers
-  const renderWidgetHeader = (id: string, title: string, subtitle: string, index: number) => {
-    return (
-      <div className="flex items-center justify-between px-4 py-2.5 bg-gray-50/80 dark:bg-slate-800/60 border-b border-gray-100 dark:border-slate-800 rounded-t-xl select-none">
-        <div className="flex items-center space-x-2">
-          <div
-            title="Arrastra para mover este bloque"
-            className="cursor-grab active:cursor-grabbing p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-200/60 dark:hover:bg-slate-700/60 transition-colors"
-          >
-            <GripVertical className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="text-xs font-bold text-gray-800 dark:text-slate-200">{title}</h3>
-            <p className="text-[10px] text-gray-400 dark:text-slate-500 hidden sm:block">{subtitle}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center space-x-1">
-          <button
-            type="button"
-            aria-label={`Subir widget ${title}`}
-            data-testid={`dashboard-widget-up-${id}`}
-            disabled={index === 0}
-            onClick={() => moveWidget(index, 'up')}
-            title="Subir widget"
-            className="p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30 disabled:hover:text-gray-400 transition-colors"
-          >
-            <ChevronUp className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            aria-label={`Bajar widget ${title}`}
-            data-testid={`dashboard-widget-down-${id}`}
-            disabled={index === widgets.length - 1}
-            onClick={() => moveWidget(index, 'down')}
-            title="Bajar widget"
-            className="p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30 disabled:hover:text-gray-400 transition-colors"
-          >
-            <ChevronDown className="w-3.5 h-3.5" />
-          </button>
-        </div>
+  const renderWidgetHeaderBar = (id: string, title: string, index: number) => (
+    <div className="flex items-center justify-between px-1 mb-2.5 select-none">
+      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#475569] dark:text-[#94A3B8]">
+        <GripVertical className="w-3.5 h-3.5 cursor-grab active:cursor-grabbing opacity-70" />
+        <span>{title}</span>
       </div>
-    );
-  };
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          aria-label={`Subir widget ${title}`}
+          data-testid={`dashboard-widget-up-${id}`}
+          disabled={index === 0}
+          onClick={() => moveWidget(index, 'up')}
+          className="p-1.5 rounded-lg glass-soft text-[#475569] dark:text-[#94A3B8] hover:text-[#0A1730] dark:hover:text-white disabled:opacity-30 cursor-pointer"
+        >
+          <ChevronUp className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          aria-label={`Bajar widget ${title}`}
+          data-testid={`dashboard-widget-down-${id}`}
+          disabled={index === widgets.length - 1}
+          onClick={() => moveWidget(index, 'down')}
+          className="p-1.5 rounded-lg glass-soft text-[#475569] dark:text-[#94A3B8] hover:text-[#0A1730] dark:hover:text-white disabled:opacity-30 cursor-pointer"
+        >
+          <ChevronDown className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
 
-  const renderWidgetContent = (widgetId: string, index: number) => {
+  const renderWidgetBlock = (widgetId: string, index: number) => {
     switch (widgetId) {
       case 'kpis':
         return (
-          <div className="p-4">
-            <motion.div
-              variants={containerVariants}
-              initial="hidden"
-              animate="visible"
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4"
-            >
-              {/* Total Revenue / Pipeline */}
-              <motion.div
-                variants={cardVariants}
-                whileHover={{ y: -3, transition: { duration: 0.18 } }}
-                className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-gray-100 dark:border-slate-800 shadow-xs transition-shadow hover:shadow-md spotlight-card"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-gray-500 dark:text-slate-400">{t('pipelineTotal')}</span>
-                  <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                    <AnimatedIcon animation="hover-scale">
-                      <DollarSign className="w-4 h-4" />
-                    </AnimatedIcon>
-                  </div>
-                </div>
-                <div className="mt-2 text-xl font-bold text-gray-900 dark:text-white">
-                  <AnimatedCounter
-                    to={totalValue}
-                    formatter={(val) =>
-                      val.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
-                    }
-                  />
-                </div>
-                <div className="mt-1 flex items-center text-[11px] text-emerald-600 dark:text-emerald-400">
-                  <ArrowUpRight className="w-3.5 h-3.5 mr-0.5" />
-                  <span>
-                    {t('dashboard.pipelineWeighted')}:{' '}
-                    {(pipelineData?.summary?.weightedValue || 0).toLocaleString('es-ES', {
-                      style: 'currency',
-                      currency: 'EUR',
-                      maximumFractionDigits: 0,
-                    })}
-                  </span>
-                </div>
-              </motion.div>
+          <div>
+            {renderWidgetHeaderBar('kpis', t('dashboard.kpisTitle', 'Indicadores Clave (BD)'), index)}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+              <KpiStatCard
+                label="Facturación cobrada"
+                value={paidInvoicesTotal}
+                formatter={(val) =>
+                  val.toLocaleString('es-ES', {
+                    style: 'currency',
+                    currency: 'EUR',
+                    maximumFractionDigits: 0,
+                  })
+                }
+                badgeText={`${paidInvoices.length}/${filteredInvoices.length} cobradas`}
+                badgeTone={paidInvoices.length > 0 ? 'emerald' : 'navy'}
+                subLabel={`Total emitido: ${formatCompactEur(totalInvoicedAmount)}`}
+                accentColor="#1D4ED8"
+                iconBgClass="bg-[#1E3A8A]/12 text-[#0F2D6B] dark:bg-[#3B82F6]/20 dark:text-[#93C5FD]"
+                sparklinePoints={revenueSparkline}
+                onClick={() => onNavigate('/invoicing')}
+                icon={
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5" aria-hidden="true">
+                    <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                  </svg>
+                }
+              />
 
-              {/* Closed Won Revenue */}
-              <motion.div
-                variants={cardVariants}
-                whileHover={{ y: -3, transition: { duration: 0.18 } }}
-                className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-gray-100 dark:border-slate-800 shadow-xs transition-shadow hover:shadow-md spotlight-card"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-gray-500 dark:text-slate-400">{t('wonSales')}</span>
-                  <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
-                    <AnimatedIcon animation="hover-scale">
-                      <TrendingUp className="w-4 h-4" />
-                    </AnimatedIcon>
-                  </div>
-                </div>
-                <div className="mt-2 text-xl font-bold text-emerald-600 dark:text-emerald-400">
-                  <AnimatedCounter
-                    to={wonValue}
-                    formatter={(val) =>
-                      val.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
-                    }
-                  />
-                </div>
-                <div className="mt-1 text-[11px] text-gray-500 dark:text-slate-400">{t('invoicedAndExecuted')}</div>
-              </motion.div>
+              <KpiStatCard
+                label="Pipeline comercial"
+                value={totalValue}
+                formatter={(val) =>
+                  val.toLocaleString('es-ES', {
+                    style: 'currency',
+                    currency: 'EUR',
+                    maximumFractionDigits: 0,
+                  })
+                }
+                badgeText={`${activeDealsCount} deals · ${wonDealsList.length} WON`}
+                badgeTone="navy"
+                subLabel={`Ganado: ${formatCompactEur(wonValue)}`}
+                accentColor="#0F2D6B"
+                iconBgClass="bg-[#0E7490]/14 text-[#0E486C] dark:bg-[#38BDF8]/20 dark:text-[#7DD3FC]"
+                sparklinePoints={dealsSparkline}
+                onClick={() => onNavigate('/pipeline')}
+                icon={
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5" aria-hidden="true">
+                    <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+                    <polyline points="16 7 22 7 22 13" />
+                  </svg>
+                }
+              />
 
-              {/* Conversion Rate */}
-              <motion.div
-                variants={cardVariants}
-                whileHover={{ y: -3, transition: { duration: 0.18 } }}
-                className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-gray-100 dark:border-slate-800 shadow-xs transition-shadow hover:shadow-md spotlight-card"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-gray-500 dark:text-slate-400">{t('dashboard.conversionRate')}</span>
-                  <div className="p-2 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400">
-                    <AnimatedIcon animation="hover-scale">
-                      <CheckCircle2 className="w-4 h-4" />
-                    </AnimatedIcon>
-                  </div>
-                </div>
-                <div className="mt-2 text-xl font-bold text-teal-600 dark:text-teal-400">
-                  <AnimatedCounter to={conversionRate} formatter={(val) => `${Math.round(val)}%`} />
-                </div>
-                <div className="mt-1 text-[11px] text-gray-500 dark:text-slate-400">{activeDeals} {t('deals')}</div>
-              </motion.div>
+              <KpiStatCard
+                label="Contactos en BD"
+                value={dbContactsTotal}
+                formatter={(val) => Math.round(val).toLocaleString('es-ES')}
+                badgeText={`${dbLeadsCount} leads · ${dbCompaniesCount} emp.`}
+                badgeTone="navy"
+                subLabel="Clientes y prospectos reales"
+                accentColor="#0E7490"
+                iconBgClass="bg-[#1D4ED8]/12 text-[#1E3A8A] dark:bg-[#60A5FA]/20 dark:text-[#93C5FD]"
+                sparklinePoints={stageSparkline}
+                onClick={() => onNavigate('/contacts')}
+                icon={
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5" aria-hidden="true">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="3.5" />
+                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                    <path d="M16 3.13a3.5 3.5 0 0 1 0 6.74" />
+                  </svg>
+                }
+              />
 
-              {/* Active Deals */}
-              <motion.div
-                variants={cardVariants}
-                whileHover={{ y: -3, transition: { duration: 0.18 } }}
-                className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-gray-100 dark:border-slate-800 shadow-xs transition-shadow hover:shadow-md spotlight-card"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-gray-500 dark:text-slate-400">{t('activeDeals')}</span>
-                  <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
-                    <AnimatedIcon animation="hover-scale">
-                      <Briefcase className="w-4 h-4" />
-                    </AnimatedIcon>
-                  </div>
-                </div>
-                <div className="mt-2 text-xl font-bold text-gray-900 dark:text-white">
-                  <AnimatedCounter to={activeDeals} />
-                </div>
-                <div className="mt-1 text-[11px] text-gray-500 dark:text-slate-400">{t('dealsInPipeline')}</div>
-              </motion.div>
-
-              {/* Open Tasks */}
-              <motion.div
-                variants={cardVariants}
-                whileHover={{ y: -3, transition: { duration: 0.18 } }}
-                className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-gray-100 dark:border-slate-800 shadow-xs transition-shadow hover:shadow-md spotlight-card"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-gray-500 dark:text-slate-400">{t('openTasks')}</span>
-                  <div className="p-2 rounded-lg bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400">
-                    <AnimatedIcon animation="hover-scale">
-                      <CheckSquare className="w-4 h-4" />
-                    </AnimatedIcon>
-                  </div>
-                </div>
-                <div className="mt-2 text-xl font-bold text-gray-900 dark:text-white">
-                  <AnimatedCounter to={pendingTasks} />
-                </div>
-                <div className="mt-1 text-[11px] text-gray-500 dark:text-slate-400">{t('tasksInActiveSprints')}</div>
-              </motion.div>
-            </motion.div>
-          </div>
-        );
-
-      case 'cashflow_forecast':
-        return (
-          <div className="p-5">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400">{t('dashboard.forecast30')}</span>
-                  <Clock className="w-4 h-4 text-blue-500" />
-                </div>
-                <div className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                  {forecastNext30.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })}
-                </div>
-                <div className="w-full bg-blue-200/50 dark:bg-blue-900/40 rounded-full h-1.5 mt-3 overflow-hidden">
-                  <div className="bg-blue-600 h-full rounded-full" style={{ width: '85%' }} />
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400">{t('dashboard.forecast60')}</span>
-                  <TrendingUp className="w-4 h-4 text-indigo-500" />
-                </div>
-                <div className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                  {forecast30to60.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })}
-                </div>
-                <div className="w-full bg-indigo-200/50 dark:bg-indigo-900/40 rounded-full h-1.5 mt-3 overflow-hidden">
-                  <div className="bg-indigo-600 h-full rounded-full" style={{ width: '60%' }} />
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400">{t('dashboard.forecast90')}</span>
-                  <DollarSign className="w-4 h-4 text-purple-500" />
-                </div>
-                <div className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                  {forecast60to90.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })}
-                </div>
-                <div className="w-full bg-purple-200/50 dark:bg-purple-900/40 rounded-full h-1.5 mt-3 overflow-hidden">
-                  <div className="bg-purple-600 h-full rounded-full" style={{ width: '40%' }} />
-                </div>
-              </div>
+              <KpiStatCard
+                label="Ratio de cierre"
+                value={conversionRate}
+                formatter={(val) => `${val.toFixed(1)}%`}
+                badgeText={`Ticket: ${formatCompactEur(avgInvoiceTicket)}`}
+                badgeTone={conversionRate >= 50 ? 'emerald' : 'navy'}
+                subLabel={`${wonDealsList.length} ganadas · ${lostDealsList.length} perdidas`}
+                accentColor="#10B981"
+                iconBgClass="bg-emerald-500/14 text-emerald-800 dark:bg-emerald-400/20 dark:text-emerald-300"
+                sparklinePoints={avgTicketSparkline}
+                onClick={() => onNavigate('/reports')}
+                icon={
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5" aria-hidden="true">
+                    <path d="M5 3v18l2.5-1.5L10 21l2-1.5L14 21l2.5-1.5L19 21V3l-2.5 1.5L14 3l-2 1.5L10 3 7.5 4.5 5 3z" />
+                    <path d="M8.5 9h7M8.5 13h5" />
+                  </svg>
+                }
+              />
             </div>
           </div>
         );
 
       case 'pipeline_chart':
         return (
-          <div className="p-5">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h4 className="text-sm font-bold text-gray-900 dark:text-white">{t('dashboard.pipelineDistributionTitle')}</h4>
-                <p className="text-[11px] text-gray-500 dark:text-slate-400">{t('dashboard.pipelineTotalVolume')}</p>
-              </div>
-              <div className="flex items-center space-x-2">
-                <div className="flex p-0.5 bg-gray-100 dark:bg-slate-800 rounded-lg text-[10px] font-semibold">
-                  <button
-                    onClick={() => setChartView('bars')}
-                    className={`px-2 py-0.5 rounded-md transition-colors ${
-                      chartView === 'bars'
-                        ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                        : 'text-gray-500 hover:text-gray-800 dark:hover:text-white'
-                    }`}
-                  >
-                    Gráfico
-                  </button>
-                  <button
-                    onClick={() => setChartView('list')}
-                    className={`px-2 py-0.5 rounded-md transition-colors ${
-                      chartView === 'list'
-                        ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                        : 'text-gray-500 hover:text-gray-800 dark:hover:text-white'
-                    }`}
-                  >
-                    Desglose
-                  </button>
-                </div>
-                <button
-                  onClick={() => onNavigate('/pipeline')}
-                  className="text-xs text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center ml-2"
-                >
-                  Ver Kanban <ExternalLink className="w-3 h-3 ml-1" />
-                </button>
-              </div>
-            </div>
-
-            {chartView === 'bars' ? (
-              <div className="py-2">
-                <BarChart
-                  data={stageChartData}
-                  height={180}
-                  valueFormatter={(v) =>
-                    v.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
-                  }
+          <div>
+            {renderWidgetHeaderBar('pipeline_chart', t('dashboard.pipelineChartTitle', 'Analítica Financiera & Cartera'), index)}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-stretch">
+              <div className="xl:col-span-2">
+                <RevenueAreaChartCard
+                  data={areaChartData}
+                  comparisonMode={areaComparisonMode}
+                  onComparisonModeChange={setAreaComparisonMode}
                 />
               </div>
-            ) : (
-              <div className="space-y-3">
-                {pipelineData?.stages?.map((stage: any) => {
-                  const maxVal = Math.max(...(pipelineData?.stages?.map((s: any) => s.metrics.totalValue) || [1]));
-                  const percent = maxVal > 0 ? (stage.metrics.totalValue / maxVal) * 100 : 0;
-
-                  return (
-                    <div key={stage.id} className="space-y-1">
-                      <div className="flex justify-between text-xs font-medium">
-                        <span className="text-gray-700 dark:text-slate-300 flex items-center">
-                          <span className="w-2.5 h-2.5 rounded-full mr-2" style={{ backgroundColor: stage.color }} />
-                          {stage.name} ({stage.metrics.count})
-                        </span>
-                        <span className="font-semibold text-gray-900 dark:text-white">
-                          {stage.metrics.totalValue.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}
-                        </span>
-                      </div>
-                      <div className="w-full bg-gray-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
-                        <div
-                          className="h-2 rounded-full transition-all duration-500"
-                          style={{
-                            width: `${Math.max(percent, 4)}%`,
-                            backgroundColor: stage.color,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="xl:col-span-1">
+                <TrafficSourceDonutCard
+                  sources={donutSources}
+                  totalLabel={donutTotalLabel}
+                  captionLabel={donutMode === 'invoices' ? 'facturas' : 'deals'}
+                  title={donutMode === 'invoices' ? 'Estado de facturación' : 'Embudo por etapa'}
+                  subtitle="Desglose en tiempo real desde PostgreSQL"
+                  mode={donutMode}
+                  onModeChange={setDonutMode}
+                />
               </div>
-            )}
+            </div>
+          </div>
+        );
+
+      case 'cashflow_forecast':
+        return (
+          <div>
+            {renderWidgetHeaderBar('cashflow_forecast', 'Facturación Reciente & Rendimiento', index)}
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-stretch">
+                <div className="xl:col-span-2">
+                  <RecentTransactionsCard
+                    rows={transactionRows}
+                    onViewAll={() => onNavigate('/invoicing')}
+                  />
+                </div>
+                <div className="xl:col-span-1">
+                  <MonthlyGoalCard
+                    achievedAmountLabel={formatCompactEur(paidInvoicesTotal)}
+                    targetAmountLabel={formatCompactEur(totalInvoicedAmount)}
+                    goalPercent={collectionRatePercent}
+                    bars={[
+                      {
+                        label: 'Facturas cobradas',
+                        percent: paidInvoicesCountPct,
+                        detailLabel: `${paidInvoices.length}/${filteredInvoices.length}`,
+                      },
+                      {
+                        label: 'Cierre de ventas (WON)',
+                        percent: salesReport?.kpis?.winRate ?? Math.round(conversionRate),
+                        detailLabel: `${wonDealsList.length}/${wonDealsList.length + lostDealsList.length}`,
+                      },
+                      {
+                        label: 'Tareas Scrum completadas',
+                        percent: taskCompletionPct,
+                        detailLabel: `${doneTasksCount}/${tasks.length}`,
+                      },
+                    ]}
+                  />
+                </div>
+              </div>
+
+              {/* Cashflow Forecast 30/60/90 Strip */}
+              <div className="glass-card rounded-2xl p-5 sm:p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h4 className="font-display text-sm sm:text-base font-bold text-[#0A1730] dark:text-[#F8FAFC]">
+                    {t('dashboard.cashflowForecast', 'Previsión de Tesorería (Facturas + Pipeline Ponderado)')}
+                  </h4>
+                  <span className="text-[11px] font-mono text-[#64748B] dark:text-[#94A3B8]">
+                    30 · 60 · 90 días
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="glass-soft rounded-xl p-4">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
+                        {t('dashboard.forecast30', 'Próximos 30 días')}
+                      </span>
+                      <Clock className="w-4 h-4 text-[#1E3A8A] dark:text-[#60A5FA]" />
+                    </div>
+                    <div className="text-xl font-bold font-mono tabular-nums text-[#0A1730] dark:text-[#F8FAFC]">
+                      {forecastNext30.toLocaleString('es-ES', {
+                        style: 'currency',
+                        currency: 'EUR',
+                        maximumFractionDigits: 0,
+                      })}
+                    </div>
+                    <div className="w-full bg-[#0F2D6B]/10 dark:bg-white/10 rounded-full h-1.5 mt-3 overflow-hidden">
+                      <div
+                        className="brand-gradient h-full rounded-full transition-all duration-500"
+                        style={{ width: `${Math.round((forecastNext30 / totalForecast90) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="glass-soft rounded-xl p-4">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
+                        {t('dashboard.forecast60', '30 a 60 días')}
+                      </span>
+                      <TrendingUp className="w-4 h-4 text-[#0E7490] dark:text-[#38BDF8]" />
+                    </div>
+                    <div className="text-xl font-bold font-mono tabular-nums text-[#0A1730] dark:text-[#F8FAFC]">
+                      {forecast30to60.toLocaleString('es-ES', {
+                        style: 'currency',
+                        currency: 'EUR',
+                        maximumFractionDigits: 0,
+                      })}
+                    </div>
+                    <div className="w-full bg-[#0F2D6B]/10 dark:bg-white/10 rounded-full h-1.5 mt-3 overflow-hidden">
+                      <div
+                        className="bg-[#0E7490] dark:bg-[#38BDF8] h-full rounded-full transition-all duration-500"
+                        style={{ width: `${Math.round((forecast30to60 / totalForecast90) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="glass-soft rounded-xl p-4">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
+                        {t('dashboard.forecast90', '60 a 90 días')}
+                      </span>
+                      <DollarSign className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    </div>
+                    <div className="text-xl font-bold font-mono tabular-nums text-[#0A1730] dark:text-[#F8FAFC]">
+                      {forecast60to90.toLocaleString('es-ES', {
+                        style: 'currency',
+                        currency: 'EUR',
+                        maximumFractionDigits: 0,
+                      })}
+                    </div>
+                    <div className="w-full bg-[#0F2D6B]/10 dark:bg-white/10 rounded-full h-1.5 mt-3 overflow-hidden">
+                      <div
+                        className="bg-emerald-500 h-full rounded-full transition-all duration-500"
+                        style={{ width: `${Math.round((forecast60to90 / totalForecast90) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         );
 
       case 'recent_tasks':
         return (
-          <div className="p-5">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h4 className="text-sm font-bold text-gray-900 dark:text-white">{t('myTasks')}</h4>
-                <p className="text-[11px] text-gray-500 dark:text-slate-400">{t('dashboard.activeSprintTasks')}</p>
+          <div>
+            {renderWidgetHeaderBar('recent_tasks', t('myTasks', 'Tareas Recientes'), index)}
+            <div className="glass-card rounded-2xl p-5 sm:p-6">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h4 className="font-display text-base font-bold text-[#0A1730] dark:text-[#F8FAFC]">
+                    {t('myTasks')}
+                  </h4>
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    {t('dashboard.activeSprintTasks')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/agile')}
+                  className="text-xs text-[#1E3A8A] dark:text-[#60A5FA] font-semibold hover:underline cursor-pointer"
+                >
+                  Ver Todas →
+                </button>
               </div>
-              <button
-                onClick={() => onNavigate('/agile')}
-                className="text-xs text-blue-600 dark:text-blue-400 font-semibold hover:underline"
-              >
-                Ver Todas
-              </button>
-            </div>
 
-            {tasks.length === 0 ? (
-              <div className="text-center py-6 text-xs text-gray-400">{t('dashboard.noPendingTasks')}</div>
-            ) : (
-              <div className="space-y-2.5">
-                {tasks.slice(0, 5).map((task) => (
-                  <div
-                    key={task.id}
-                    className="p-2.5 rounded-lg border border-gray-100 dark:border-slate-800/80 bg-gray-50 dark:bg-slate-800/40 flex items-start justify-between space-x-2"
-                  >
-                    <div>
-                      <div className="text-xs font-semibold text-gray-900 dark:text-white leading-tight">
-                        {task.title}
-                      </div>
-                      <div className="text-[10px] text-gray-500 dark:text-slate-400 mt-1">
-                        {task.project?.name || t('dashboard.generalProject')} • {t('priority')}: {task.priority}
-                      </div>
-                    </div>
-                    <span
-                      className={`text-[9px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-                        task.status === 'DONE'
-                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
-                          : task.status === 'IN_PROGRESS'
-                          ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400'
-                          : 'bg-gray-200 text-gray-700 dark:bg-slate-700 dark:text-slate-300'
-                      }`}
+              {tasks.length === 0 ? (
+                <div className="text-center py-6 text-xs text-[#64748B] dark:text-[#94A3B8]">
+                  {t('dashboard.noPendingTasks')}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 items-stretch">
+                  {tasks.slice(0, 6).map((task) => (
+                    <div
+                      key={task.id}
+                      onClick={() => onNavigate('/agile')}
+                      className="p-3.5 rounded-xl glass-soft flex items-start justify-between gap-2.5 cursor-pointer hover:bg-white/80 dark:hover:bg-white/10 transition-colors"
                     >
-                      {task.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#0A1730] dark:text-[#F8FAFC] truncate">
+                          {task.title}
+                        </div>
+                        <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-1 truncate">
+                          {task.project?.name || t('dashboard.generalProject')} · {task.priority}
+                        </div>
+                      </div>
+                      <StatusPill
+                        label={task.status}
+                        tone={
+                          task.status === 'DONE'
+                            ? 'emerald'
+                            : task.status === 'IN_PROGRESS'
+                            ? 'amber'
+                            : 'navy'
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         );
 
       case 'top_deals':
         return (
-          <div className="p-5">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h4 className="text-sm font-bold text-gray-900 dark:text-white">{t('dashboard.topDealsTitle')}</h4>
-                <p className="text-[11px] text-gray-500 dark:text-slate-400">{t('dashboard.topDealsSubtitle')}</p>
-              </div>
-              <button
-                onClick={() => onNavigate('/pipeline')}
-                className="text-xs text-blue-600 dark:text-blue-400 font-semibold hover:underline"
-              >
-                Abrir Pipeline
-              </button>
-            </div>
-
-            {topDeals.length === 0 ? (
-              <div className="text-center py-6 text-xs text-gray-400">{t('dashboard.noDealsRegistered')}</div>
-            ) : (
-              <div className="space-y-2.5">
-                {topDeals.map((deal: any) => (
-                  <div
-                    key={deal.id}
-                    onClick={() => onNavigate('/pipeline')}
-                    className="p-3 rounded-lg border border-gray-100 dark:border-slate-800 bg-gray-50/60 dark:bg-slate-800/40 hover:bg-blue-50/50 dark:hover:bg-slate-800 transition-colors cursor-pointer flex items-center justify-between"
-                  >
-                    <div className="space-y-0.5">
-                      <div className="text-xs font-semibold text-gray-900 dark:text-white flex items-center space-x-1.5">
-                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: deal.stageColor }} />
-                        <span>{deal.title}</span>
-                      </div>
-                      <div className="text-[10px] text-gray-500 dark:text-slate-400 flex items-center space-x-2">
-                        {deal.company?.name && (
-                          <span className="flex items-center">
-                            <Building2 className="w-3 h-3 mr-0.5" />
-                            {deal.company.name}
-                          </span>
-                        )}
-                        <span>• {t('stage')}: {deal.stageName}</span>
-                      </div>
+          <div>
+            {renderWidgetHeaderBar('top_deals', t('dashboard.topDealsTitle', 'Embudo & Oportunidades'), index)}
+            <div className="glass-card rounded-2xl p-5 sm:p-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                {/* Pipeline Stage Bar Chart */}
+                <div>
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <h4 className="font-display text-base font-bold text-[#0A1730] dark:text-[#F8FAFC]">
+                        {t('dashboard.pipelineDistributionTitle')}
+                      </h4>
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                        {t('dashboard.pipelineTotalVolume')}
+                      </p>
                     </div>
-                    <div className="text-right">
-                      <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                        {(deal.value || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}
-                      </div>
-                      <div className="text-[10px] text-gray-400 dark:text-slate-500">{deal.probability || 50}% prob.</div>
+                    <div className="flex p-0.5 glass-soft rounded-xl text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setChartView('bars')}
+                        className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                          chartView === 'bars'
+                            ? 'brand-solid-gradient text-white shadow-xs'
+                            : 'text-[#475569] dark:text-[#94A3B8]'
+                        }`}
+                      >
+                        Gráfico
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setChartView('list')}
+                        className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                          chartView === 'list'
+                            ? 'brand-solid-gradient text-white shadow-xs'
+                            : 'text-[#475569] dark:text-[#94A3B8]'
+                        }`}
+                      >
+                        Desglose
+                      </button>
                     </div>
                   </div>
-                ))}
+
+                  {chartView === 'bars' ? (
+                    <BarChart
+                      data={stageChartData}
+                      height={180}
+                      valueFormatter={(v) =>
+                        v.toLocaleString('es-ES', {
+                          style: 'currency',
+                          currency: 'EUR',
+                          maximumFractionDigits: 0,
+                        })
+                      }
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {pipelineData?.stages?.map((stage: any, idx: number) => {
+                        const maxVal = Math.max(
+                          ...(pipelineData?.stages?.map((s: any) => s.metrics.totalValue) || [1])
+                        );
+                        const percent = maxVal > 0 ? (stage.metrics.totalValue / maxVal) * 100 : 0;
+                        const barColor = DARK_BLUE_SERIES_PALETTE[idx % DARK_BLUE_SERIES_PALETTE.length];
+                        return (
+                          <div key={stage.id} className="space-y-1">
+                            <div className="flex justify-between text-xs font-medium">
+                              <span className="text-[#0A1730] dark:text-[#F8FAFC] flex items-center">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full mr-2"
+                                  style={{ backgroundColor: barColor }}
+                                />
+                                {stage.name} ({stage.metrics.count})
+                              </span>
+                              <span className="font-mono tabular-nums font-bold text-[#0A1730] dark:text-[#F8FAFC]">
+                                {stage.metrics.totalValue.toLocaleString('es-ES', {
+                                  style: 'currency',
+                                  currency: 'EUR',
+                                })}
+                              </span>
+                            </div>
+                            <div className="w-full bg-[#0F2D6B]/10 dark:bg-white/10 rounded-full h-2 overflow-hidden">
+                              <div
+                                className="h-2 rounded-full brand-gradient"
+                                style={{ width: `${percent > 0 ? Math.max(percent, 3) : 0}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Top Deals List */}
+                <div>
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <h4 className="font-display text-base font-bold text-[#0A1730] dark:text-[#F8FAFC]">
+                        {t('dashboard.topDealsTitle')}
+                      </h4>
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                        {t('dashboard.topDealsSubtitle')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/pipeline')}
+                      className="text-xs text-[#1E3A8A] dark:text-[#60A5FA] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Abrir Pipeline</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  {topDeals.length === 0 ? (
+                    <div className="text-center py-6 text-xs text-[#64748B] dark:text-[#94A3B8]">
+                      {t('dashboard.noDealsRegistered')}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {topDeals.map((deal: any) => (
+                        <div
+                          key={deal.id}
+                          onClick={() => onNavigate('/pipeline')}
+                          className="p-3 rounded-xl glass-soft hover:bg-white/80 dark:hover:bg-white/10 transition-colors cursor-pointer flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#0A1730] dark:text-[#F8FAFC] flex items-center gap-1.5 truncate">
+                              <span
+                                className="w-2 h-2 rounded-full bg-[#1D4ED8] dark:bg-[#60A5FA] shrink-0"
+                              />
+                              <span className="truncate">{deal.title}</span>
+                            </div>
+                            <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] flex items-center gap-2 mt-0.5 truncate">
+                              {deal.company?.name && (
+                                <span className="flex items-center gap-1 truncate">
+                                  <Building2 className="w-3 h-3 shrink-0" />
+                                  <span className="truncate">{deal.company.name}</span>
+                                </span>
+                              )}
+                              <span>· {deal.stageName}</span>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="font-mono tabular-nums text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                              {(deal.value || 0).toLocaleString('es-ES', {
+                                style: 'currency',
+                                currency: 'EUR',
+                                maximumFractionDigits: 0,
+                              })}
+                            </div>
+                            <div className="font-mono tabular-nums text-[10px] text-[#64748B] dark:text-[#94A3B8]">
+                              {deal.stage?.probability ?? deal.probability ?? 50}% prob.
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-            )}
+            </div>
           </div>
         );
 
       case 'quick_actions':
         return (
-          <div className="p-5">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h4 className="text-sm font-bold text-gray-900 dark:text-white">{t('dashboard.quickOperationsTitle')}</h4>
-                <p className="text-[11px] text-gray-500 dark:text-slate-400">{t('dashboard.quickOperationsSubtitle')}</p>
+          <div>
+            {renderWidgetHeaderBar('quick_actions', t('dashboard.quickOperationsTitle', 'Operaciones Rápidas'), index)}
+            <div className="glass-card rounded-2xl p-5 sm:p-6">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h4 className="font-display text-base font-bold text-[#0A1730] dark:text-[#F8FAFC]">
+                    {t('dashboard.quickOperationsTitle')}
+                  </h4>
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    {t('dashboard.quickOperationsSubtitle')}
+                  </p>
+                </div>
+                <StatusPill label="Base de datos sincronizada" tone="navy" dot />
               </div>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                Operativo
-              </span>
-            </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <button
-                type="button"
-                onClick={() => onNavigate('/pipeline')}
-                className="p-3 rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-500 dark:hover:border-blue-500 hover:shadow-xs transition-all text-left group"
-              >
-                <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 w-fit mb-2 group-hover:scale-105 transition-transform">
-                  <TrendingUp className="w-4 h-4" />
-                </div>
-                <div className="text-xs font-bold text-gray-900 dark:text-white">{t('dashboard.pipelineCrmLink')}</div>
-                <div className="text-[10px] text-gray-500 dark:text-slate-400 mt-0.5">{activeDeals} {t('ongoing')}</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('/invoicing')}
-                className="p-3 rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-emerald-500 dark:hover:border-emerald-500 hover:shadow-xs transition-all text-left group"
-              >
-                <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 w-fit mb-2 group-hover:scale-105 transition-transform">
-                  <Receipt className="w-4 h-4" />
-                </div>
-                <div className="text-xs font-bold text-gray-900 dark:text-white">{t('dashboard.invoicingLink')}</div>
-                <div className="text-[10px] text-gray-500 dark:text-slate-400 mt-0.5">{t('dashboard.invoicingCreate')}</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('/omnichannel')}
-                className="p-3 rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-500 dark:hover:border-indigo-500 hover:shadow-xs transition-all text-left group"
-              >
-                <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 w-fit mb-2 group-hover:scale-105 transition-transform">
-                  <MessageSquare className="w-4 h-4" />
-                </div>
-                <div className="text-xs font-bold text-gray-900 dark:text-white">{t('dashboard.omnichannelLink')}</div>
-                <div className="text-[10px] text-gray-500 dark:text-slate-400 mt-0.5">{t('dashboard.omnichannelChat')}</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('/reports')}
-                className="p-3 rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-purple-500 dark:hover:border-purple-500 hover:shadow-xs transition-all text-left group"
-              >
-                <div className="p-2 rounded-lg bg-purple-50 dark:bg-purple-950 text-purple-600 dark:text-purple-400 w-fit mb-2 group-hover:scale-105 transition-transform">
-                  <BarChart3 className="w-4 h-4" />
-                </div>
-                <div className="text-xs font-bold text-gray-900 dark:text-white">{t('dashboard.reportsBiLink')}</div>
-                <div className="text-[10px] text-gray-500 dark:text-slate-400 mt-0.5">{t('dashboard.reportsBiMetrics')}</div>
-              </button>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-stretch">
+                {[
+                  {
+                    route: '/pipeline',
+                    title: t('dashboard.pipelineCrmLink'),
+                    sub: `${pipelineData?.summary?.totalDeals || 0} ${t('ongoing')}`,
+                    icon: TrendingUp,
+                    iconCls: 'bg-[#1E3A8A]/12 text-[#0F2D6B] dark:bg-[#3B82F6]/20 dark:text-[#93C5FD]',
+                  },
+                  {
+                    route: '/invoicing',
+                    title: t('dashboard.invoicingLink'),
+                    sub: `${invoices.length} registradas`,
+                    icon: Receipt,
+                    iconCls: 'bg-emerald-500/14 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300',
+                  },
+                  {
+                    route: '/omnichannel',
+                    title: t('dashboard.omnichannelLink'),
+                    sub: t('dashboard.omnichannelChat'),
+                    icon: MessageSquare,
+                    iconCls: 'bg-[#0E7490]/14 text-[#0E486C] dark:bg-[#38BDF8]/20 dark:text-[#7DD3FC]',
+                  },
+                  {
+                    route: '/reports',
+                    title: t('dashboard.reportsBiLink'),
+                    sub: t('dashboard.reportsBiMetrics'),
+                    icon: BarChart3,
+                    iconCls: 'bg-[#1D4ED8]/12 text-[#1E40AF] dark:bg-[#60A5FA]/20 dark:text-[#93C5FD]',
+                  },
+                ].map((action) => (
+                  <button
+                    key={action.route}
+                    type="button"
+                    onClick={() => onNavigate(action.route)}
+                    className="p-4 rounded-xl glass-soft hover:bg-white/80 dark:hover:bg-white/10 transition-all text-left group cursor-pointer flex flex-col justify-between"
+                  >
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 group-hover:scale-105 transition-transform ${action.iconCls}`}
+                    >
+                      <action.icon className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-[#0A1730] dark:text-[#F8FAFC]">
+                        {action.title}
+                      </div>
+                      <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                        {action.sub}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         );
@@ -708,174 +1053,85 @@ export const Dashboard: React.FC<{ onNavigate: (route: string) => void }> = ({ o
     }
   };
 
-  const getWidgetInfo = (id: string) => {
-    switch (id) {
-      case 'kpis':
-        return { title: t('dashboard.kpisTitle'), subtitle: t('dashboard.kpisSubtitle') };
-      case 'cashflow_forecast':
-        return { title: t('dashboard.cashflowForecast'), subtitle: t('dashboard.forecast30') + ' • ' + t('dashboard.forecast60') + ' • ' + t('dashboard.forecast90') };
-      case 'pipeline_chart':
-        return { title: t('dashboard.pipelineChartTitle'), subtitle: t('dashboard.pipelineChartSubtitle') };
-      case 'recent_tasks':
-        return { title: t('dashboard.recentTasksTitle'), subtitle: t('dashboard.recentTasksSubtitle') };
-      case 'top_deals':
-        return { title: t('dashboard.topDealsWidgetTitle'), subtitle: t('dashboard.topDealsWidgetSubtitle') };
-      case 'quick_actions':
-        return { title: t('dashboard.quickActionsTitle'), subtitle: t('dashboard.quickActionsSubtitle') };
-      default:
-        return { title: id, subtitle: '' };
-    }
-  };
-
-  const getGreetingData = () => {
-    const hours = new Date().getHours();
-    const formattedDate = new Intl.DateTimeFormat('es-ES', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-    }).format(new Date());
-
-    if (hours >= 6 && hours < 13) {
-      return {
-        greeting: 'Buenos días',
-        message: 'Que tengas una jornada productiva y llena de éxitos.',
-        icon: Sun,
-        colorClass: 'text-amber-500 dark:text-amber-400',
-        bgClass: 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 bg-gradient-to-r from-white via-white to-blue-50/80 dark:from-slate-900 dark:via-slate-900 dark:to-blue-950/40 spotlight-card',
-        date: formattedDate,
-      };
-    } else if (hours >= 13 && hours < 21) {
-      return {
-        greeting: 'Buenas tardes',
-        message: 'Aquí tienes el resumen actualizado de la actividad de tu empresa hoy.',
-        icon: Sunset,
-        colorClass: 'text-orange-500 dark:text-orange-400',
-        bgClass: 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 bg-gradient-to-r from-white via-white to-blue-50/80 dark:from-slate-900 dark:via-slate-900 dark:to-blue-950/40 spotlight-card',
-        date: formattedDate,
-      };
-    } else {
-      return {
-        greeting: 'Buenas noches',
-        message: 'Revisa los últimos avances y métricas antes de cerrar el día.',
-        icon: Moon,
-        colorClass: 'text-indigo-500 dark:text-indigo-400',
-        bgClass: 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 bg-gradient-to-r from-white via-white to-blue-50/80 dark:from-slate-900 dark:via-slate-900 dark:to-blue-950/40 spotlight-card',
-        date: formattedDate,
-      };
-    }
-  };
-
-  const greetingInfo = getGreetingData();
-  const GreetingIcon = greetingInfo.icon;
-  const firstName = user?.name ? user.name.split(' ')[0] : 'Usuario';
-
   return (
-    <div className="space-y-6">
-      {/* Time-Aware Local Greeting Banner */}
-      <motion.div
-        initial={{ opacity: 0, y: -8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
-        className={`p-4 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs ${greetingInfo.bgClass}`}
-      >
-        <div className="flex items-center space-x-3.5">
-          <div className={`p-2.5 rounded-xl bg-white dark:bg-slate-900 shadow-xs border border-gray-100 dark:border-slate-800 ${greetingInfo.colorClass}`}>
-            <GreetingIcon className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-gray-900 dark:text-white tracking-tight">
-              {greetingInfo.greeting}, <GradientText className="font-display">{firstName}</GradientText>
-            </h2>
-            <p className="text-xs text-gray-600 dark:text-slate-300 font-medium">
-              {greetingInfo.message}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center space-x-2 text-xs font-semibold text-gray-500 dark:text-slate-400 bg-white/70 dark:bg-slate-900/70 px-3 py-1.5 rounded-xl border border-gray-200/60 dark:border-slate-800 self-end sm:self-auto capitalize">
-          <Calendar className="w-3.5 h-3.5 text-blue-500" />
-          <span>{greetingInfo.date}</span>
-        </div>
-      </motion.div>
-
-      {/* Header with Quick Actions, Timeframe & Drag Info */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <h1 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white">{t('dashboard')}</h1>
-            <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900/40">
-              <Sparkles className="w-3 h-3" />
-              <span>{t('dashboard.customizableDragDrop')}</span>
-            </span>
-          </div>
-          <p className="text-xs text-gray-500 dark:text-slate-400">
-            {t('dashboard.dragDropInstructions')}
-          </p>
+    <div className="space-y-5">
+      {/* Header & Real DB Timeframe Bar */}
+      <div className="glass-card rounded-2xl px-4 py-3 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-1">
+          {[
+            { id: 'today', label: 'Hoy' },
+            { id: 'thisWeek', label: 'Semana' },
+            { id: 'thisMonth', label: 'Mes' },
+            { id: 'thisQuarter', label: 'Trimestre' },
+            { id: 'thisYear', label: 'Año' },
+            { id: 'all', label: 'Todo' },
+          ].map((period) => (
+            <button
+              key={period.id}
+              type="button"
+              data-testid={`dashboard-timeframe-${period.id}`}
+              onClick={() => {
+                setTimeframe(period.id as TimeframeOption);
+                localStorage.setItem('dama_active_timeframe', period.id);
+              }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                timeframe === period.id
+                  ? 'brand-solid-gradient text-white shadow-brand'
+                  : 'text-[#475569] dark:text-[#94A3B8] hover:bg-white/70 dark:hover:bg-white/10 hover:text-[#0A1730] dark:hover:text-white'
+              }`}
+            >
+              {period.label}
+            </button>
+          ))}
         </div>
 
-        {/* Timeframe Selector & Actions */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Timeframe Pills */}
-          <div className="flex p-1 bg-gray-100 dark:bg-slate-800/80 rounded-xl text-xs font-semibold">
-            {[
-              { id: 'today', label: t('dashboard.today') },
-              { id: 'thisWeek', label: t('dashboard.thisWeek') },
-              { id: 'thisMonth', label: t('dashboard.thisMonth') },
-              { id: 'thisQuarter', label: t('dashboard.thisQuarter') },
-              { id: 'thisYear', label: t('dashboard.thisYear') },
-            ].map((period) => (
-              <button
-                key={period.id}
-                type="button"
-                data-testid={`dashboard-timeframe-${period.id}`}
-                onClick={() => setTimeframe(period.id as any)}
-                className={`px-2.5 py-1 rounded-lg transition-all ${
-                  timeframe === period.id
-                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                    : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
-                }`}
-              >
-                {period.label}
-              </button>
-            ))}
-          </div>
-
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
             data-testid="dashboard-reset-widgets"
             aria-label={t('dashboard.resetLayoutDefault')}
             onClick={resetWidgets}
             title={t('dashboard.resetLayoutDefault')}
-            className="inline-flex items-center space-x-1.5 px-3 py-2 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700 text-gray-700 dark:text-gray-300 rounded-lg text-xs font-medium transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 glass-soft hover:bg-white/90 dark:hover:bg-white/10 text-[#0A1730] dark:text-[#F8FAFC] rounded-xl text-xs font-semibold transition-all cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-gray-500" />
+            <RotateCcw className="w-3.5 h-3.5 text-[#475569] dark:text-[#94A3B8]" />
             <span className="hidden sm:inline">{t('dashboard.resetLayout')}</span>
-          </motion.button>
+          </button>
+
           <motion.button
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.97 }}
+            whileTap={{ scale: 0.98 }}
+            type="button"
             onClick={() => onNavigate('/pipeline')}
-            className="inline-flex items-center space-x-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 brand-solid-gradient hover:opacity-95 text-white rounded-xl text-xs font-semibold shadow-brand transition-all cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{t('newDeal')}</span>
           </motion.button>
+
           <motion.button
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.97 }}
+            whileTap={{ scale: 0.98 }}
+            type="button"
             onClick={() => onNavigate('/invoicing')}
-            className="inline-flex items-center space-x-1.5 px-3 py-2 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700 text-gray-700 dark:text-gray-200 rounded-lg text-xs font-medium transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 glass-soft hover:bg-white/90 dark:hover:bg-white/10 text-[#0A1730] dark:text-[#F8FAFC] rounded-xl text-xs font-semibold transition-all cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5 text-[#1E3A8A] dark:text-[#60A5FA]" />
             <span>{t('newInvoice')}</span>
           </motion.button>
         </div>
       </div>
 
-      {/* Draggable Widgets Stack */}
+      {/* Loading Skeleton */}
+      {isLoading && invoices.length === 0 && !pipelineData && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((k) => (
+            <div key={k} className="glass-card rounded-2xl p-5 h-36 animate-pulse" />
+          ))}
+        </div>
+      )}
+
+      {/* Draggable Modular DB Dashboard Sections */}
       <div className="space-y-6">
         {widgets.map((widgetId, index) => {
-          const info = getWidgetInfo(widgetId);
           const isDragging = draggedWidget === widgetId;
           const isOver = dragOverWidget === widgetId && draggedWidget !== widgetId;
 
@@ -886,18 +1142,17 @@ export const Dashboard: React.FC<{ onNavigate: (route: string) => void }> = ({ o
               draggable
               onDragStart={(e) => handleDragStart(e, widgetId)}
               onDragOver={(e) => handleDragOver(e, widgetId)}
-              onDragLeave={handleDragLeave}
+              onDragLeave={() => setDragOverWidget(null)}
               onDrop={(e) => handleDrop(e, widgetId)}
-              className={`bg-white dark:bg-slate-900 rounded-2xl border transition-all duration-200 shadow-xs ${
+              className={`transition-all duration-200 rounded-2xl ${
                 isDragging
-                  ? 'opacity-40 border-dashed border-blue-500 scale-[0.99]'
+                  ? 'opacity-40 scale-[0.99]'
                   : isOver
-                  ? 'border-2 border-blue-500 ring-4 ring-blue-500/10 bg-blue-50/20 dark:bg-blue-950/20'
-                  : 'border-gray-200 dark:border-slate-800 hover:border-gray-300 dark:hover:border-slate-700'
+                  ? 'ring-2 ring-[#1D4ED8]'
+                  : ''
               }`}
             >
-              {renderWidgetHeader(widgetId, info.title, info.subtitle, index)}
-              {renderWidgetContent(widgetId, index)}
+              {renderWidgetBlock(widgetId, index)}
             </div>
           );
         })}

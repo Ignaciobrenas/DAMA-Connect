@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { authMiddleware } from '../../middlewares/auth.middleware';
 import { requirePermission } from '../../middlewares/rbac.middleware';
+import { syncAuthMiddleware } from './middlewares/sync-auth.middleware';
 import {
   listEnvironments,
   getEnvironmentById,
@@ -39,7 +39,40 @@ import {
   testConnection,
   testDraftConnection,
   getConnectionSyncHistory,
+  testConnectionHealth,
+  reportConnectionHealthCheck,
+  initiateConnectionOAuth,
+  handleConnectionOAuthCallback,
 } from './controllers/connections.controller';
+import {
+  getOrchestratorSettings,
+  updateOrchestratorSettings,
+  testOrchestratorInstance,
+  discoverN8nWorkflows,
+  listOrchestratorWorkflows,
+  getOrchestratorWorkflowById,
+  createOrchestratorWorkflow,
+  updateOrchestratorWorkflow,
+  deleteOrchestratorWorkflow,
+  testOrchestratorWorkflow,
+} from './controllers/orchestrator.controller';
+import {
+  listWebhookEndpoints,
+  getWebhookEndpointById,
+  createWebhookEndpoint,
+  updateWebhookEndpoint,
+  deleteWebhookEndpoint,
+  getWebhookEndpointEvents,
+  testWebhookEndpoint,
+  verifyPublicWebhookEndpoint,
+  receiveSignedWebhook,
+  receivePublicCodeWebhook,
+  listOutgoingWebhooks,
+  createOutgoingWebhook,
+  updateOutgoingWebhook,
+  deleteOutgoingWebhook,
+  testOutgoingWebhook,
+} from './controllers/webhooks.controller';
 import {
   listApiKeys,
   getApiKeyById,
@@ -77,6 +110,10 @@ import {
   quickExecuteSyncTask,
   handleSyncTaskCallback,
   getSyncTaskHistory,
+  redispatchPendingTasks,
+  purgeWebhookExecutions,
+  uploadSyncTaskFile,
+  downloadSyncTaskFile,
 } from './controllers/sync-tasks.controller';
 import {
   listSyncOperations,
@@ -89,7 +126,14 @@ import {
 
 const router = Router();
 
-router.use(authMiddleware);
+// Public OAuth2 browser callback and fail-closed HMAC inbound webhooks (no JWT required)
+router.get('/connections/oauth/callback', handleConnectionOAuthCallback);
+router.get('/webhooks/receive/:webhookEndpointId', verifyPublicWebhookEndpoint);
+router.post('/webhooks/receive/:webhookEndpointId', receiveSignedWebhook);
+router.post('/webhooks/public/:accessCode', receivePublicCodeWebhook);
+
+// All remaining /api/sync routes support either User JWT or active SyncApiKey (X-API-Key / Bearer dama_...)
+router.use(syncAuthMiddleware);
 
 // Overview metrics
 router.get('/stats', getSyncStats);
@@ -160,7 +204,37 @@ router.post('/connections', requirePermission('integrations', 'manage'), createC
 router.put('/connections/:id', requirePermission('integrations', 'manage'), updateConnection);
 router.delete('/connections/:id', requirePermission('integrations', 'manage'), deleteConnection);
 router.post('/connections/:id/test', requirePermission('integrations', 'manage'), testConnection);
+router.post('/connections/:id/test-health', requirePermission('integrations', 'manage'), testConnectionHealth);
+router.post('/connections/:id/health-check', requirePermission('integrations', 'manage'), reportConnectionHealthCheck);
+router.get('/connections/:id/oauth/authorize', requirePermission('integrations', 'manage'), initiateConnectionOAuth);
 router.get('/connections/:id/history', getConnectionSyncHistory);
+
+// Orchestrator (n8n) Settings, Discovery & Workflows
+router.get('/orchestrator/settings', getOrchestratorSettings);
+router.put('/orchestrator/settings', requirePermission('integrations', 'manage'), updateOrchestratorSettings);
+router.post('/orchestrator/test', requirePermission('integrations', 'manage'), testOrchestratorInstance);
+router.get('/orchestrator/discover', requirePermission('integrations', 'manage'), discoverN8nWorkflows);
+router.get('/orchestrator/workflows', listOrchestratorWorkflows);
+router.get('/orchestrator/workflows/:id', getOrchestratorWorkflowById);
+router.post('/orchestrator/workflows', requirePermission('integrations', 'manage'), createOrchestratorWorkflow);
+router.put('/orchestrator/workflows/:id', requirePermission('integrations', 'manage'), updateOrchestratorWorkflow);
+router.delete('/orchestrator/workflows/:id', requirePermission('integrations', 'manage'), deleteOrchestratorWorkflow);
+router.post('/orchestrator/workflows/:id/test', requirePermission('integrations', 'manage'), testOrchestratorWorkflow);
+
+// Inbound & Outgoing Webhooks
+router.get('/webhook-endpoints', listWebhookEndpoints);
+router.get('/webhook-endpoints/:id', getWebhookEndpointById);
+router.post('/webhook-endpoints', requirePermission('integrations', 'manage'), createWebhookEndpoint);
+router.put('/webhook-endpoints/:id', requirePermission('integrations', 'manage'), updateWebhookEndpoint);
+router.delete('/webhook-endpoints/:id', requirePermission('integrations', 'manage'), deleteWebhookEndpoint);
+router.get('/webhook-endpoints/:id/events', getWebhookEndpointEvents);
+router.post('/webhook-endpoints/:id/test', requirePermission('integrations', 'manage'), testWebhookEndpoint);
+
+router.get('/outgoing-webhooks', listOutgoingWebhooks);
+router.post('/outgoing-webhooks', requirePermission('integrations', 'manage'), createOutgoingWebhook);
+router.put('/outgoing-webhooks/:id', requirePermission('integrations', 'manage'), updateOutgoingWebhook);
+router.delete('/outgoing-webhooks/:id', requirePermission('integrations', 'manage'), deleteOutgoingWebhook);
+router.post('/outgoing-webhooks/:id/test', requirePermission('integrations', 'manage'), testOutgoingWebhook);
 
 // Inbound API Keys
 router.get('/api-keys', listApiKeys);
@@ -198,6 +272,8 @@ router.delete('/task-types/:id', requirePermission('integrations', 'manage'), de
 router.get('/tasks', listSyncTasks);
 router.get('/tasks/active', getActiveSyncTasks);
 router.post('/tasks/quick-execute', requirePermission('integrations', 'manage'), quickExecuteSyncTask);
+router.post('/tasks/redispatch-pending', requirePermission('integrations', 'manage'), redispatchPendingTasks);
+router.post('/tasks/purge-webhook-executions', requirePermission('integrations', 'manage'), purgeWebhookExecutions);
 router.get('/tasks/:id', getSyncTaskById);
 router.post('/tasks', requirePermission('integrations', 'manage'), createSyncTask);
 router.put('/tasks/:id', requirePermission('integrations', 'manage'), updateSyncTask);
@@ -206,6 +282,8 @@ router.post('/tasks/:id/duplicate', requirePermission('integrations', 'manage'),
 router.delete('/tasks/:id', requirePermission('integrations', 'manage'), deleteSyncTask);
 router.post('/tasks/:id/run', requirePermission('integrations', 'manage'), runSyncTask);
 router.post('/tasks/:id/callback', handleSyncTaskCallback);
+router.post('/tasks/:id/upload-file', requirePermission('integrations', 'manage'), uploadSyncTaskFile);
+router.get('/tasks/:id/download-file', downloadSyncTaskFile);
 router.get('/tasks/:id/history', getSyncTaskHistory);
 
 // Asynchronous Sync Operations (DAG State Machine)

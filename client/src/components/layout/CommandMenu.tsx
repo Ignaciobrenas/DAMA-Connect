@@ -134,7 +134,7 @@ export const CommandMenu: React.FC<CommandMenuProps> = ({ isOpen, onClose, onNav
       className="fixed inset-0 z-50 flex items-center justify-center p-4 m-auto bg-slate-950/40 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto"
     >
       <div
-        className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden max-h-[85vh] flex flex-col m-auto"
+        className="w-full max-w-2xl glass-modal rounded-3xl overflow-hidden max-h-[85vh] flex flex-col m-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Input Bar */}

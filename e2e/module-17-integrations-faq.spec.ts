@@ -90,4 +90,51 @@ test.describe('Módulo 17 — Integraciones, Conectores & FAQ (/integrations, /f
     health.stop();
     expect(health.getErrors()).toEqual([]);
   });
+
+  test('17.3 - Enterprise Sync Hub & Orquestador n8n (Stoam): Conexiones, Test Honesto, Workflows n8n y Webhooks', async ({
+    adminPage: page,
+  }) => {
+    const health = monitorPageHealth(page);
+
+    await page.goto('/#/integrations');
+    await page.waitForLoadState('networkidle');
+
+    // 1. Cambiar a Conexiones & Entornos y verificar carga desde BD
+    await page.getByRole('button', { name: /Conexiones & Entornos/i }).click();
+    await expect(page.getByRole('button', { name: /Nueva Conexión/i })).toBeVisible({ timeout: 10000 });
+
+    // Abrir modal centrado de Nueva Conexión y verificar opciones Stoam
+    await page.getByRole('button', { name: /Nueva Conexión/i }).click();
+    await expect(page.getByText('Nueva Conexión de Canal')).toBeVisible();
+    await expect(page.getByText(/Opciones Avanzadas Stoam/i)).toBeVisible();
+    await page.getByText(/Opciones Avanzadas Stoam/i).click();
+    await expect(page.getByPlaceholder('/api/v1/health o /customers?limit=1')).toBeVisible();
+
+    // Test honesto contra endpoint inalcanzable DEBE mostrar error rojo, nunca falso conectado
+    await page
+      .getByPlaceholder('https://tienda.myshopify.com o https://erp.miempresa.es:8443')
+      .fill('http://127.0.0.1:1');
+    await page.getByRole('button', { name: /Probar Conexión/i }).click();
+    await expect(page.locator('.text-rose-700, .text-rose-300').first()).toBeVisible({ timeout: 10000 });
+    await page.getByRole('button', { name: /Cancelar/i }).click();
+
+    // 2. Cambiar a Orquestador n8n & Webhooks
+    await page.getByRole('button', { name: /Orquestador n8n & Webhooks/i }).click();
+    await expect(page.getByText(/Configuración Global del Orquestador n8n/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('button', { name: /Verificar n8n en Vivo/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Descubrir Workflows n8n/i })).toBeVisible();
+
+    // Revisar sub-tabs Entrantes y Salientes
+    await page.getByRole('button', { name: /Webhooks Entrantes/i }).click();
+    await expect(page.getByRole('button', { name: /Nuevo Webhook Entrante/i })).toBeVisible();
+    await page.getByRole('button', { name: /Webhooks Salientes/i }).click();
+    await expect(page.getByRole('button', { name: /Nuevo Webhook Saliente/i })).toBeVisible();
+    await page.getByRole('button', { name: /Instancia n8n & Workflows/i }).click();
+
+    await captureDualThemeScreenshots(page, 'module-17-orchestrator');
+    await checkA11y(page, 'Enterprise Sync Hub Orchestrator (/integrations)');
+
+    health.stop();
+    expect(health.getErrors()).toEqual([]);
+  });
 });

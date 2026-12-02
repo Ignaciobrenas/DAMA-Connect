@@ -120,7 +120,7 @@ export class Sage200Connector implements IPlatformConnector<Sage200Config> {
     return { taskId, pollRes, transportUsed: transport };
   }
 
-  public async testConnection(override?: Partial<Sage200Config>): Promise<ConnectionTestResult> {
+  public async testConnection(override?: Partial<Sage200Config> & { skipSslVerify?: boolean }): Promise<ConnectionTestResult> {
     const cfg = this.getConfig(override);
     const hasAuth =
       cfg.subscriptionKey ||
@@ -140,16 +140,57 @@ export class Sage200Connector implements IPlatformConnector<Sage200Config> {
       return { success: false, message: 'La URL base del conector Sage 200 no es válida.' };
     }
 
-    const cleanBase = (cfg.baseUrl || 'https://api.sage.com/sage200/v1').replace(/\/$/, '');
-    const authHeaders = await this.getAuthHeaders(cfg);
-    const healthRes = await IntegrationHttpClient.request({
+    const cleanBase = (cfg.baseUrl || '').replace(/\/$/, '');
+    if (!cleanBase) {
+      return { success: false, message: 'Falta la URL base del servidor Sage 200.' };
+    }
+
+    const skipSslVerify = Boolean((override as any)?.skipSslVerify);
+    let authHeaders: Record<string, string> = {};
+    if (cfg.subscriptionKey) {
+      authHeaders['Ocp-Apim-Subscription-Key'] = cfg.subscriptionKey;
+    }
+    if (cfg.clientId && cfg.clientSecret) {
+      const tokenBase = cleanBase.replace(/\/api\/v1\/?$/, '').replace(/\/$/, '');
+      const tokenRes = await IntegrationHttpClient.getOAuth2ClientCredentialsToken({
+        cacheKey: `sage200:${cfg.clientId}`,
+        tokenUrl: `${tokenBase}/connect/token`,
+        clientId: cfg.clientId,
+        clientSecret: cfg.clientSecret,
+        scope: (cfg.scopes || ['rest:read', 'rest:write', 'graphql:query', 'graphql:mutate']).join(' '),
+        skipSslVerify,
+      });
+      if (tokenRes.simulated) {
+        const current = IntegrationsConfigStore.loadConfig();
+        const errMsg = `Sage 200 OAuth2 falló en ${tokenBase}/connect/token (${tokenRes.error || 'No reachable'})`;
+        current.sage_200 = { ...current.sage_200!, ...cfg, status: 'error', lastError: errMsg };
+        IntegrationsConfigStore.saveConfig(current);
+        return { success: false, message: errMsg };
+      }
+      authHeaders.Authorization = `Bearer ${tokenRes.accessToken}`;
+    } else if (cfg.subscriptionKey) {
+      authHeaders.Authorization = `Bearer ${cfg.subscriptionKey}`;
+    }
+
+    const healthRes = await IntegrationHttpClient.request<any>({
       url: `${cleanBase}/Health`,
       method: 'GET',
       headers: authHeaders,
-      timeoutMs: 3500,
+      timeoutMs: 5000,
+      skipSslVerify,
     });
 
     const current = IntegrationsConfigStore.loadConfig();
+
+    if (healthRes.offlineFallback || !healthRes.ok) {
+      const errMsg = healthRes.offlineFallback
+        ? `No se pudo alcanzar Sage 200 en ${cleanBase}/Health (${healthRes.rawBody})`
+        : `Sage 200 respondió error HTTP ${healthRes.statusCode} en ${cleanBase}/Health`;
+      current.sage_200 = { ...current.sage_200!, ...cfg, status: 'error', lastError: errMsg };
+      IntegrationsConfigStore.saveConfig(current);
+      return { success: false, latencyMs: healthRes.latencyMs, message: errMsg };
+    }
+
     current.sage_200 = {
       ...current.sage_200!,
       ...cfg,
@@ -162,10 +203,10 @@ export class Sage200Connector implements IPlatformConnector<Sage200Config> {
 
     return {
       success: true,
-      latencyMs: healthRes.latencyMs || 24,
-      message: 'Conexión exitosa con Sage 200 Advanced Enterprise (Conector v1.5.4.0 Healthy)',
+      latencyMs: healthRes.latencyMs || 1,
+      message: `Conexión real verificada con Sage 200 en ${cleanBase}/Health (HTTP ${healthRes.statusCode})`,
       details: {
-        connectorVersion: '1.5.4.0',
+        connectorVersion: healthRes.data?.version || '1.5.4.0',
         baseUrl: cleanBase,
         graphqlEndpoint: this.getGraphqlEndpoint(cfg),
         companyId: cfg.companyId || 'SAGE200-CORP-ES',

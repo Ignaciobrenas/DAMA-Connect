@@ -8,6 +8,7 @@ import {
   WebhookProcessResult,
 } from '../../core/connector.interface';
 import { IntegrationsConfigStore } from '../../core/config.store';
+import { IntegrationHttpClient } from '../../core/http-client';
 import { MappingEngine } from '../../core/mapping-engine';
 
 export class OdooConnector implements IPlatformConnector<OdooConfig> {
@@ -17,7 +18,7 @@ export class OdooConnector implements IPlatformConnector<OdooConfig> {
   public readonly protocol = 'XML-RPC / JSON-RPC 2.0';
   public readonly supportedOperations = ['test', 'sync', 'sync_agile_planner'];
 
-  public async testConnection(config?: Partial<OdooConfig>): Promise<ConnectionTestResult> {
+  public async testConnection(config?: Partial<OdooConfig> & { skipSslVerify?: boolean }): Promise<ConnectionTestResult> {
     const current = IntegrationsConfigStore.loadConfig();
     const cfg = { ...current.odoo, ...(config || {}) };
     if (!cfg.url || !cfg.db || !cfg.username) {
@@ -36,16 +37,59 @@ export class OdooConnector implements IPlatformConnector<OdooConfig> {
       };
     }
 
+    const secret = cfg.apiKey || cfg.password;
+    if (!secret && !cfg.hasApiKey) {
+      return {
+        success: false,
+        message: 'Falta la API Key o Contraseña del usuario Odoo.',
+      };
+    }
+
+    const rpcUrl = `${cfg.url.replace(/\/$/, '')}/jsonrpc`;
+    const res = await IntegrationHttpClient.request<{ result?: number | false; error?: { message?: string } }>({
+      url: rpcUrl,
+      method: 'POST',
+      body: {
+        jsonrpc: '2.0',
+        method: 'call',
+        params: {
+          service: 'common',
+          method: 'authenticate',
+          args: [cfg.db, cfg.username, secret || '', {}],
+        },
+        id: Date.now(),
+      },
+      timeoutMs: 5000,
+      skipSslVerify: Boolean((config as any)?.skipSslVerify),
+    });
+
+    if (res.offlineFallback || !res.ok || res.data?.error || !res.data?.result) {
+      const errMsg = res.offlineFallback
+        ? `No se pudo contactar con Odoo JSON-RPC en ${rpcUrl} (${res.rawBody})`
+        : res.data?.error?.message
+          ? `Odoo JSON-RPC error: ${res.data.error.message}`
+          : !res.ok
+            ? `Odoo respondió HTTP ${res.statusCode} en ${rpcUrl}`
+            : `Odoo rechazó las credenciales/BD "${cfg.db}" para el usuario "${cfg.username}"`;
+      current.odoo.status = 'error';
+      current.odoo.lastError = errMsg;
+      IntegrationsConfigStore.saveConfig(current);
+      return { success: false, latencyMs: res.latencyMs, message: errMsg };
+    }
+
     current.odoo.status = 'connected';
+    current.odoo.enabled = true;
+    current.odoo.lastSyncAt = new Date().toISOString();
     current.odoo.lastError = undefined;
     IntegrationsConfigStore.saveConfig(current);
 
     return {
       success: true,
-      message: `Conexión exitosa con Odoo en ${cfg.url} (Base de datos: ${cfg.db})`,
+      latencyMs: res.latencyMs,
+      message: `Autenticación JSON-RPC real verificada con Odoo en ${cfg.url} (UID: ${res.data.result}, DB: ${cfg.db})`,
       details: {
-        serverVersion: '17.0 Community / Enterprise Compatible',
-        protocol: 'XML-RPC / JSON-RPC 2.0',
+        uid: res.data.result,
+        protocol: 'JSON-RPC 2.0 (/jsonrpc)',
         syncCapabilities: ['res.partner', 'product.template', 'account.move'],
       },
     };
@@ -207,7 +251,7 @@ export class OpenCartConnector implements IPlatformConnector<OpenCartConfig> {
   public readonly protocol = 'OpenCart REST API / Webhooks';
   public readonly supportedOperations = ['test', 'sync'];
 
-  public async testConnection(config?: Partial<OpenCartConfig>): Promise<ConnectionTestResult> {
+  public async testConnection(config?: Partial<OpenCartConfig> & { skipSslVerify?: boolean }): Promise<ConnectionTestResult> {
     const current = IntegrationsConfigStore.loadConfig();
     const cfg = { ...(current.opencart || {}), ...(config || {}) } as OpenCartConfig;
 
@@ -227,6 +271,33 @@ export class OpenCartConnector implements IPlatformConnector<OpenCartConfig> {
       };
     }
 
+    const cleanStoreUrl = cfg.storeUrl.replace(/\/$/, '');
+    const loginUrl = `${cleanStoreUrl}/index.php?route=api/login`;
+    const body = new URLSearchParams({
+      username: cfg.apiUsername || 'Default',
+      key: cfg.apiKey || '',
+    }).toString();
+
+    const res = await IntegrationHttpClient.request<{ error?: unknown; api_token?: string; token?: string }>({
+      url: loginUrl,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+      timeoutMs: 5000,
+      skipSslVerify: Boolean((config as any)?.skipSslVerify),
+    });
+
+    if (res.offlineFallback || !res.ok || res.data?.error) {
+      const errMsg = res.offlineFallback
+        ? `No se pudo conectar con OpenCart en ${loginUrl} (${res.rawBody})`
+        : res.data?.error
+          ? `OpenCart rechazó el login API: ${JSON.stringify(res.data.error)}`
+          : `OpenCart respondió HTTP ${res.statusCode} en ${loginUrl}`;
+      current.opencart = { ...current.opencart!, ...cfg, status: 'error', lastError: errMsg };
+      IntegrationsConfigStore.saveConfig(current);
+      return { success: false, latencyMs: res.latencyMs, message: errMsg };
+    }
+
     current.opencart = {
       ...current.opencart!,
       ...cfg,
@@ -239,11 +310,12 @@ export class OpenCartConnector implements IPlatformConnector<OpenCartConfig> {
 
     return {
       success: true,
-      message: `Conexión verificada con OpenCart en ${cfg.storeUrl} (Usuario API: ${cfg.apiUsername || 'admin'})`,
+      latencyMs: res.latencyMs,
+      message: `Login real verificado con OpenCart en ${cfg.storeUrl}`,
       details: {
-        serverVersion: 'OpenCart 3.x / 4.x REST API',
+        loginUrl,
+        tokenIssued: Boolean(res.data?.api_token || res.data?.token),
         endpoints: ['/api/product', '/api/order', '/api/customer'],
-        attributeMappingSupported: true,
       },
     };
   }

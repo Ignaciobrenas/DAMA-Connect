@@ -202,9 +202,9 @@ export const AgilePlanner: React.FC = () => {
   }, [tasks, projects]);
 
   const columns = [
-    { id: 'TODO', label: t('todo', 'Por Hacer'), color: '#94A3B8' },
-    { id: 'IN_PROGRESS', label: t('inProgress', 'En Progreso'), color: '#3B82F6' },
-    { id: 'REVIEW', label: t('review', 'En Revisión'), color: '#F59E0B' },
+    { id: 'TODO', label: t('todo', 'Por Hacer'), color: '#64748B' },
+    { id: 'IN_PROGRESS', label: t('inProgress', 'En Progreso'), color: '#1D4ED8' },
+    { id: 'REVIEW', label: t('review', 'En Revisión'), color: '#0E7490' },
     { id: 'DONE', label: t('done', 'Completado'), color: '#10B981' },
   ];
 

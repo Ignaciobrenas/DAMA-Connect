@@ -44,35 +44,118 @@ export async function getSalesPerformance(req: Request, res: Response): Promise<
       .sort((a, b) => b.total - a.total)
       .slice(0, 5);
 
-    // Monthly revenue from real PAID invoices (last 12 months)
+    // Monthly revenue & analytics strictly from real PostgreSQL records (last 24 months)
     const MONTH_NAMES_ES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
     const now = new Date();
-    const twelveMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+    const twentyFourMonthsAgo = new Date(now.getFullYear() - 1, now.getMonth() - 11, 1);
 
-    const invoiceWhere: any = { status: 'PAID', issueDate: { gte: twelveMonthsAgo } };
+    const tenantScope: any = {};
     if (!isSuper || req.query.tenantId || req.headers['x-switch-tenant-id'] || req.headers['x-tenant-id']) {
-      invoiceWhere.tenantId = tenantId;
+      tenantScope.tenantId = tenantId;
     }
 
-    const paidInvoices = await prisma.invoice.findMany({
-      where: invoiceWhere,
-      select: { issueDate: true, total: true },
-    });
+    const [allInvoices, allExpenses, contactStatsRaw, companyCount, taskGroups] = await Promise.all([
+      prisma.invoice.findMany({
+        where: { ...tenantScope, issueDate: { gte: twentyFourMonthsAgo } },
+        select: { issueDate: true, total: true, status: true },
+      }),
+      prisma.expense.findMany({
+        where: { ...tenantScope, issueDate: { gte: twentyFourMonthsAgo } },
+        select: { issueDate: true, total: true, status: true },
+      }),
+      prisma.contact.groupBy({
+        by: ['isLead'],
+        where: tenantScope,
+        _count: true,
+      }),
+      prisma.company.count({ where: tenantScope }),
+      prisma.task.groupBy({
+        by: ['status'],
+        where: tenantScope.tenantId ? { project: { tenantId: tenantScope.tenantId } } : undefined,
+        _count: true,
+      }),
+    ]);
 
-    // Build a map: "YYYY-M" → total revenue for that month
-    const revenueByMonthKey: Record<string, number> = {};
-    paidInvoices.forEach((inv) => {
+    // Maps by "YYYY-M" strictly from DB
+    const paidByMonthKey: Record<string, number> = {};
+    const billedByMonthKey: Record<string, number> = {};
+    const avgCountByMonthKey: Record<string, number> = {};
+    const expenseByMonthKey: Record<string, number> = {};
+    const dealsByMonthKey: Record<string, number> = {};
+
+    allInvoices.forEach((inv) => {
       const key = `${inv.issueDate.getFullYear()}-${inv.issueDate.getMonth()}`;
-      revenueByMonthKey[key] = (revenueByMonthKey[key] || 0) + inv.total;
+      if (inv.status === 'PAID') {
+        paidByMonthKey[key] = (paidByMonthKey[key] || 0) + (inv.total || 0);
+      }
+      if (inv.status !== 'CANCELLED') {
+        billedByMonthKey[key] = (billedByMonthKey[key] || 0) + (inv.total || 0);
+        avgCountByMonthKey[key] = (avgCountByMonthKey[key] || 0) + 1;
+      }
     });
 
-    // Generate ordered array for the last 12 months
+    allExpenses.forEach((exp) => {
+      const key = `${exp.issueDate.getFullYear()}-${exp.issueDate.getMonth()}`;
+      expenseByMonthKey[key] = (expenseByMonthKey[key] || 0) + (exp.total || 0);
+    });
+
+    deals.forEach((d) => {
+      const key = `${d.createdAt.getFullYear()}-${d.createdAt.getMonth()}`;
+      dealsByMonthKey[key] = (dealsByMonthKey[key] || 0) + (d.value || 0);
+    });
+
     const monthlyRevenue: { month: string; revenue: number }[] = [];
+    const monthlyComparison: {
+      month: string;
+      year: number;
+      thisYear: number;
+      billed: number;
+      lastYear: number;
+      expenses: number;
+      dealsValue: number;
+      invoiceCount: number;
+    }[] = [];
+
     for (let i = 11; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const prevYearDate = new Date(d.getFullYear() - 1, d.getMonth(), 1);
       const key = `${d.getFullYear()}-${d.getMonth()}`;
-      monthlyRevenue.push({ month: MONTH_NAMES_ES[d.getMonth()], revenue: Number((revenueByMonthKey[key] || 0).toFixed(2)) });
+      const prevKey = `${prevYearDate.getFullYear()}-${prevYearDate.getMonth()}`;
+
+      const paidVal = Number((paidByMonthKey[key] || 0).toFixed(2));
+      const billedVal = Number((billedByMonthKey[key] || 0).toFixed(2));
+      const lastYearVal = Number((billedByMonthKey[prevKey] || 0).toFixed(2));
+      const expenseVal = Number((expenseByMonthKey[key] || 0).toFixed(2));
+      const dealVal = Number((dealsByMonthKey[key] || 0).toFixed(2));
+
+      monthlyRevenue.push({ month: MONTH_NAMES_ES[d.getMonth()], revenue: paidVal });
+      monthlyComparison.push({
+        month: MONTH_NAMES_ES[d.getMonth()],
+        year: d.getFullYear(),
+        thisYear: billedVal,
+        billed: billedVal,
+        lastYear: lastYearVal,
+        expenses: expenseVal,
+        dealsValue: dealVal,
+        invoiceCount: avgCountByMonthKey[key] || 0,
+      });
     }
+
+    const totalLeads = contactStatsRaw.find((g) => g.isLead === true)?._count || 0;
+    const totalClients = contactStatsRaw.find((g) => g.isLead === false)?._count || 0;
+
+    const taskTotals = taskGroups.reduce(
+      (acc, g) => {
+        acc.total += g._count;
+        if (g.status === 'DONE') acc.done += g._count;
+        else if (g.status === 'IN_PROGRESS' || g.status === 'REVIEW' || g.status === 'IN_REVIEW') acc.inProgress += g._count;
+        else acc.todo += g._count;
+        return acc;
+      },
+      { total: 0, done: 0, inProgress: 0, todo: 0 }
+    );
+
+    const totalExpenses = allExpenses.reduce((sum, e) => sum + (e.total || 0), 0);
 
     res.json({
       success: true,
@@ -88,6 +171,18 @@ export async function getSalesPerformance(req: Request, res: Response): Promise<
         },
         topCompanies,
         monthlyRevenue,
+        monthlyComparison,
+        contactStats: {
+          total: totalLeads + totalClients,
+          leads: totalLeads,
+          clients: totalClients,
+          companies: companyCount,
+        },
+        expenseStats: {
+          totalCount: allExpenses.length,
+          totalExpenses: Number(totalExpenses.toFixed(2)),
+        },
+        taskStats: taskTotals,
       },
     });
   } catch (error: any) {
