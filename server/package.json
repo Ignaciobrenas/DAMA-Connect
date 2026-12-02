@@ -1,8 +1,8 @@
 {
-  "name": "dama-crm-server",
+  "name": "dama-connect-server",
   "version": "0.1.0",
   "private": true,
-  "description": "Server Backend API for DAMA-CRM",
+  "description": "Server Backend API for DAMA-Connect",
   "main": "dist/server.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",

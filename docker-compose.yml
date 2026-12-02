@@ -44,7 +44,7 @@ services:
       - crm-net
 
   # ----------------------------------------------------------------------------
-  # 3. DAMA-CRM Backend API Server (Node.js 20 + Prisma)
+  # 3. DAMA-Connect Backend API Server (Node.js 20 + Prisma)
   # ----------------------------------------------------------------------------
   crm-server:
     build:
@@ -71,7 +71,7 @@ services:
       - crm-net
 
   # ----------------------------------------------------------------------------
-  # 4. DAMA-CRM Frontend Client (Nginx Reverse Proxy & Static SPA)
+  # 4. DAMA-Connect Frontend Client (Nginx Reverse Proxy & Static SPA)
   # ----------------------------------------------------------------------------
   crm-client:
     build:

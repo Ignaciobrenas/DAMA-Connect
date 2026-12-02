@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="client/public/assets/logos/dama-logo-color.png" alt="DAMA-CRM Logo" width="300" />
+  <img src="client/public/assets/logos/dama-logo-color.png" alt="DAMA-Connect Logo" width="300" />
 </p>
 
-<h1 align="center">DAMA-CRM 🚀</h1>
+<h1 align="center">DAMA-Connect 🚀</h1>
 
 <p align="center">
-  <strong>CRM Modular Open-Source y Self-Hosted para PYMES</strong>
+  <strong>CRM Modular Open-Source, Orquestador n8n & Hub de Conectores ERP/E-Commerce</strong>
 </p>
 
 <p align="center">
@@ -15,21 +15,21 @@
   [![PostgreSQL 15+](https://img.shields.io/badge/PostgreSQL-15+-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 </p>
 
-DAMA-CRM es una plataforma de gestión empresarial diseñada para ser rápida, segura y altamente personalizable. Ofrece un ecosistema modular que incluye CRM y ventas, Recursos Humanos, Chat Omnicanal, Gestión de Inventario, Tareas y Facturación.
+DAMA-Connect es una plataforma de gestión empresarial e integración diseñada para ser rápida, segura y altamente personalizable. Ofrece un ecosistema modular que incluye CRM y ventas, Recursos Humanos, Chat Omnicanal, Gestión de Inventario, Facturación, Orquestador n8n y conectores a3ERP/Sage 200/PrestaShop/Shopify/WooCommerce.
 
 ---
 
 ## 📑 Índice
 - [🎨 Identidad Visual y Logos](#-identidad-visual-y-logos)
 - [📸 Tour Visual (Todos los Módulos)](#-tour-visual-todos-los-módulos)
-- [🏢 Roles, Permisos y God Mode](#-roles-permisos-y-god-mode)
+- [🏢 Roles, Permisos y Multi-Organización](#-roles-permisos-y-multi-organización)
 - [🛠️ Cómo Ejecutar y Configurar (Instalación Local)](#️-cómo-ejecutar-y-configurar-instalación-local)
 - [🌍 Soporte Multi-idioma](#-soporte-multi-idioma)
 
 ---
 
 ## 🎨 Identidad Visual y Logos
-DAMA-CRM posee un ecosistema de diseño rígido y un conjunto de logos oficiales ubicados en `client/public/assets/logos/`:
+DAMA-Connect posee un ecosistema de diseño rígido y un conjunto de logos oficiales ubicados en `client/public/assets/logos/`:
 
 | Versión a Color | Versión Oscura (Dark) | Versión Clara (White) | Monocromo |
 | :---: | :---: | :---: | :---: |
@@ -100,12 +100,12 @@ Configuración de seguridad. Asignación granular de capacidades de lectura, esc
 
 ---
 
-## 🏢 Roles, Permisos y God Mode
+## 🏢 Roles, Permisos y Multi-Organización
 
-DAMA-CRM incluye un sofisticado control de acceso basado en roles (RBAC) y aislamiento de datos *Multi-tenant* por empresa (Row-Level Security a nivel de aplicación).
+DAMA-Connect incluye un sofisticado control de acceso basado en roles (RBAC) y aislamiento de datos *Multi-tenant* por empresa (Row-Level Security a nivel de aplicación).
 
 ### Roles Existentes
-1. **God (SuperAdmin):** Acceso absoluto a todos los tenants. Puede crear nuevas empresas, configurar la plataforma a nivel de servidor e instalar módulos.
+1. **Administrador Principal:** Acceso completo a las organizaciones administradas y módulos del sistema.
 2. **Admin:** Administrador del Tenant actual. Tiene acceso a configuración, facturación, roles y a todos los recursos de su propia empresa.
 3. **Manager / PM:** Puede gestionar equipos, ver todos los leads y modificar flujos de trabajo de proyectos.
 4. **Agent / Sales (Ventas):** Acceso restringido a sus propios clientes (Leads), oportunidades (Deals) y tickets asignados.
@@ -120,7 +120,7 @@ Los permisos se configuran de forma granular desde **Ajustes > Roles**, donde se
 
 ## 🛠️ Cómo Ejecutar y Configurar (Instalación Local)
 
-DAMA-CRM está diseñado para ser desplegado de forma nativa en tu propio servidor (Self-Hosted / Bare Metal). A continuación, se detalla el proceso de ejecución.
+DAMA-Connect está diseñado para ser desplegado de forma nativa en tu propio servidor (Self-Hosted / Bare Metal). A continuación, se detalla el proceso de ejecución.
 
 ### 1. Prerequisitos
 - Node.js (v20 o superior)
@@ -129,8 +129,8 @@ DAMA-CRM está diseñado para ser desplegado de forma nativa en tu propio servid
 
 ### 2. Clonar el repositorio
 ```bash
-git clone https://github.com/Ignaciobrenas/DAMA-CRM.git
-cd DAMA-CRM
+git clone https://github.com/Ignaciobrenas/DAMA-Connect.git
+cd DAMA-Connect
 ```
 
 ### 3. Instalar Dependencias
@@ -177,8 +177,8 @@ npm run dev
 
 ## 🌍 Soporte Multi-idioma
 
-DAMA-CRM soporta de forma nativa 11 idiomas con sincronización inmediata. Todo el sistema utiliza las librerías `i18next` para ofrecer una interfaz localizada al usuario según sus preferencias: Español, Inglés, Francés, Alemán, Portugués, Italiano, Catalán, Árabe, Hebreo (RTL), Chino y Japonés.
+DAMA-Connect soporta de forma nativa 11 idiomas con sincronización inmediata. Todo el sistema utiliza las librerías `i18next` para ofrecer una interfaz localizada al usuario según sus preferencias: Español, Inglés, Francés, Alemán, Portugués, Italiano, Catalán, Árabe, Hebreo (RTL), Chino y Japonés.
 
 <p align="center">
-  <img src="client/public/assets/logos/dama-symbol-color.png" alt="DAMA-CRM Symbol" width="80" />
+  <img src="client/public/assets/logos/dama-symbol-color.png" alt="DAMA-Connect Symbol" width="80" />
 </p>
