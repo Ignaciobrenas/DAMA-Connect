@@ -71,12 +71,69 @@ export class IntegrationsService {
     connector: ConnectorType,
     config?: Record<string, any>
   ): Promise<ConnectionTestResult> {
-    if (connector === 'unopim' || connector === 'whatsapp') {
+    if (connector === 'unopim') {
+      const targetUrl = String(config?.baseUrl || config?.url || config?.endpoint || '').trim();
+      const token = String(config?.accessToken || config?.apiKey || config?.token || '').trim();
+      if (!targetUrl || !token) {
+        return {
+          success: false,
+          message: 'Falta URL base o token de API para verificar la conexión real con UnoPim.',
+        };
+      }
+      const probe = await IntegrationHttpClient.request({
+        url: `${targetUrl.replace(/\/$/, '')}/api/v1/rest/products?limit=1`,
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+        timeoutMs: 5000,
+      });
+      if (probe.offlineFallback || !probe.ok) {
+        return {
+          success: false,
+          latencyMs: probe.latencyMs,
+          message: probe.offlineFallback
+            ? `No se pudo contactar con UnoPim en ${targetUrl} (${probe.rawBody})`
+            : `UnoPim rechazó las credenciales (HTTP ${probe.statusCode})`,
+        };
+      }
       return {
         success: true,
-        message: `Conector nativo ${connector} activo y respondiendo.`,
+        latencyMs: probe.latencyMs,
+        message: `Conexión real verificada con UnoPim en ${targetUrl} (HTTP ${probe.statusCode})`,
       };
     }
+
+    if (connector === 'whatsapp') {
+      const phoneNumberId = String(config?.phoneNumberId || '').trim();
+      const token = String(config?.accessToken || config?.apiKey || config?.token || '').trim();
+      if (!phoneNumberId || !token) {
+        return {
+          success: false,
+          message: 'Faltan phoneNumberId y accessToken de Meta WhatsApp Cloud API para verificar.',
+        };
+      }
+      const probe = await IntegrationHttpClient.request({
+        url: `https://graph.facebook.com/v19.0/${encodeURIComponent(phoneNumberId)}?fields=verified_name,display_phone_number`,
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+        timeoutMs: 5000,
+      });
+      if (probe.offlineFallback || !probe.ok) {
+        return {
+          success: false,
+          latencyMs: probe.latencyMs,
+          message: probe.offlineFallback
+            ? `No se pudo contactar con Meta WhatsApp Cloud API (${probe.rawBody})`
+            : `Meta WhatsApp API rechazó el token o phoneNumberId (HTTP ${probe.statusCode})`,
+        };
+      }
+      return {
+        success: true,
+        latencyMs: probe.latencyMs,
+        message: `WhatsApp Cloud API verificado (${probe.data?.display_phone_number || phoneNumberId})`,
+        details: probe.data,
+      };
+    }
+
     const instance = ConnectorRegistry.get(connector);
     if (!instance) {
       return { success: false, message: `Conector no soportado para test: ${connector}` };

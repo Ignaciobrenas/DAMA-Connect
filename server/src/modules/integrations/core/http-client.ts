@@ -8,6 +8,7 @@ export interface HttpRequestOptions {
   body?: any;
   timeoutMs?: number;
   responseFormat?: 'json' | 'text' | 'xml';
+  skipSslVerify?: boolean;
 }
 
 export interface HttpResponseResult<T = any> {
@@ -77,6 +78,7 @@ export class IntegrationHttpClient {
             method,
             headers,
             timeout: timeoutMs,
+            ...(isHttps && options.skipSslVerify ? { rejectUnauthorized: false } : {}),
           },
           (res) => {
             let rawBody = '';
@@ -182,7 +184,8 @@ export class IntegrationHttpClient {
     clientSecret: string;
     scope?: string;
     safetyMarginSeconds?: number;
-  }): Promise<{ accessToken: string; fromCache: boolean; simulated: boolean }> {
+    skipSslVerify?: boolean;
+  }): Promise<{ accessToken: string; fromCache: boolean; simulated: boolean; error?: string }> {
     const safetyMarginMs = (params.safetyMarginSeconds ?? 120) * 1000;
     const cached = this.tokenCache.get(params.cacheKey);
     if (cached && cached.expiresAtMs - safetyMarginMs > Date.now()) {
@@ -203,6 +206,7 @@ export class IntegrationHttpClient {
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body: formBody,
+      skipSslVerify: params.skipSslVerify,
     });
 
     if (response.ok && response.data && typeof response.data === 'object' && response.data.access_token) {
@@ -215,7 +219,10 @@ export class IntegrationHttpClient {
       return { accessToken: token, fromCache: false, simulated: false };
     }
 
-    // Fallback determinista cuando el servidor externo no es alcanzable desde el entorno local
+    const errorDetail = response.offlineFallback
+      ? response.rawBody
+      : `OAuth2 HTTP ${response.statusCode}: ${response.rawBody?.slice(0, 180) || 'Unauthorized'}`;
+
     const simulatedToken = `eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.${Buffer.from(
       JSON.stringify({
         sub: params.clientId,
@@ -224,12 +231,7 @@ export class IntegrationHttpClient {
       })
     ).toString('base64url')}.signature`;
 
-    this.tokenCache.set(params.cacheKey, {
-      accessToken: simulatedToken,
-      expiresAtMs: Date.now() + 3600 * 1000,
-    });
-
-    return { accessToken: simulatedToken, fromCache: false, simulated: true };
+    return { accessToken: simulatedToken, fromCache: false, simulated: true, error: errorDetail };
   }
 
   public static clearTokenCache(cacheKey?: string): void {

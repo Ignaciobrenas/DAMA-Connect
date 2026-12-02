@@ -1842,6 +1842,7 @@ model SyncConnection {
   sourceTasks         SyncTask[]      @relation("SyncTaskSourceConnection")
   targetTasks         SyncTask[]      @relation("SyncTaskTargetConnection")
   operations          SyncOperation[]
+  webhookEndpoints    SyncWebhookEndpoint[]
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @updatedAt
 
@@ -1942,8 +1943,11 @@ model SyncTaskType {
   lastUsed                   DateTime?
   usageCount                 Int                     @default(0)
   createdById                String?
+  orchestratorWorkflowId     String?
+  orchestratorWorkflow       OrchestratorWorkflow?   @relation(fields: [orchestratorWorkflowId], references: [id], onDelete: SetNull)
   parameters                 SyncTaskTypeParameter[]
   tasks                      SyncTask[]
+  webhookEndpoints           SyncWebhookEndpoint[]
   createdAt                  DateTime                @default(now())
   updatedAt                  DateTime                @updatedAt
 
@@ -2001,6 +2005,9 @@ model SyncTask {
   targetConnection   SyncConnection?     @relation("SyncTaskTargetConnection", fields: [targetConnectionId], references: [id], onDelete: SetNull)
   fileUrl            String?
   fileConfig         String?             @default("{}")
+  mappingId          String?
+  currentExecutionId String?
+  lastExecutionId    String?
   executionProgress  String?             @default("{}")
   executionSummary   String?             @default("{}")
   executions         SyncTaskExecution[]
@@ -2097,4 +2104,97 @@ model SyncOperationDependency {
   @@unique([operationId, dependsOnId])
   @@index([dependsOnId])
   @@map("sync_operation_dependencies")
+}
+
+model OrchestratorWorkflow {
+  id              String         @id @default(uuid())
+  tenantId        String         @default("master")
+  name            String
+  url             String
+  webhookUrl      String?
+  authToken       String?
+  version         String?        @default("1.0.0")
+  description     String?
+  tags            String         @default("[]")
+  isActive        Boolean        @default(true)
+  lastModified    DateTime?
+  lastTriggeredAt DateTime?
+  executionsCount Int            @default(0)
+  taskTypes       SyncTaskType[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId, isActive])
+  @@map("orchestrator_workflows")
+}
+
+model SyncWebhookEndpoint {
+  id             String             @id @default(uuid())
+  tenantId       String             @default("master")
+  name           String
+  connectionId   String
+  taskTypeId     String
+  connection     SyncConnection     @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  taskType       SyncTaskType       @relation(fields: [taskTypeId], references: [id], onDelete: Cascade)
+  platform       String             @default("generic")
+  status         String             @default("active")
+  url            String
+  accessCode     String?            @unique
+  lastReceivedAt DateTime?
+  receivedCount  Int                @default(0)
+  lastError      String?
+  errorCount     Int                @default(0)
+  config         String?            @default("{}")
+  createdById    String?
+  events         SyncWebhookEvent[]
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([tenantId, connectionId])
+  @@index([tenantId, status])
+  @@map("sync_webhook_endpoints")
+}
+
+model SyncWebhookEvent {
+  id                String              @id @default(uuid())
+  tenantId          String              @default("master")
+  webhookEndpointId String
+  webhookEndpoint   SyncWebhookEndpoint @relation(fields: [webhookEndpointId], references: [id], onDelete: Cascade)
+  eventType         String?
+  status            String              @default("pending")
+  responseTime      Int?
+  error             String?
+  payload           String?             @default("{}")
+  receivedAt        DateTime            @default(now())
+  processedAt       DateTime?
+
+  @@index([tenantId, webhookEndpointId, receivedAt])
+  @@map("sync_webhook_events")
+}
+
+model SyncOutgoingWebhook {
+  id             String    @id @default(uuid())
+  tenantId       String    @default("master")
+  name           String
+  url            String
+  method         String    @default("POST")
+  headers        String?   @default("{}")
+  payload        String?   @default("{}")
+  isActive       Boolean   @default(true)
+  events         String    @default("[]")
+  description    String?
+  secret         String?
+  timeoutSeconds Int       @default(30)
+  retryAttempts  Int       @default(3)
+  lastTriggered  DateTime?
+  successCount   Int       @default(0)
+  errorCount     Int       @default(0)
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId, isActive])
+  @@map("sync_outgoing_webhooks")
 }

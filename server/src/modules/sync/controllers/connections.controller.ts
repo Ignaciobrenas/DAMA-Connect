@@ -91,3 +91,81 @@ export async function getConnectionSyncHistory(req: Request, res: Response, next
     next(error);
   }
 }
+
+export async function testConnectionHealth(req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await connectionsService.testHealth(getTenantId(req), req.params.id);
+    res.json({ success: data.success, data, message: data.message });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function reportConnectionHealthCheck(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const data = await connectionsService.reportHealthCheck(
+      getTenantId(req),
+      req.params.id,
+      req.body || {}
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function initiateConnectionOAuth(req: Request, res: Response, next: NextFunction) {
+  try {
+    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
+    const host = (req.headers['x-forwarded-host'] as string) || req.get('host');
+    const base = host ? `${proto}://${host}` : undefined;
+    const data = await connectionsService.getOAuthAuthorizationUrl(
+      getTenantId(req),
+      req.params.id,
+      base
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function handleConnectionOAuthCallback(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const result = await connectionsService.handleOAuthCallback(
+      req.query as Record<string, string>
+    );
+    if (req.headers.accept?.includes('application/json') || req.query.format === 'json') {
+      res.status(result.statusCode).json({
+        success: result.success,
+        message: result.message,
+      });
+      return;
+    }
+
+    res.status(result.statusCode).type('html').send(`<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>DAMA-Connect OAuth</title></head>
+<body style="font-family:system-ui,sans-serif;padding:2rem;text-align:center;">
+  <h2>${result.success ? 'OAuth Authorization Completed' : 'OAuth Authorization Failed'}</h2>
+  <p>${result.message.replace(/[<>&]/g, '')}</p>
+  <script>
+    if (window.opener) {
+      window.opener.postMessage({ type: 'dama-oauth-callback', success: ${result.success} }, '*');
+      setTimeout(function() { window.close(); }, 1500);
+    }
+  </script>
+</body>
+</html>`);
+  } catch (error) {
+    next(error);
+  }
+}

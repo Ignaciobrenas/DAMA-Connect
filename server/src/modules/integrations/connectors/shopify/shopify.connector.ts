@@ -71,12 +71,18 @@ export class ShopifyConnector implements IPlatformConnector<ShopifyConfig> {
     return cfg.accessToken ? { 'X-Shopify-Access-Token': cfg.accessToken } : {};
   }
 
-  public async testConnection(override?: Partial<ShopifyConfig>): Promise<ConnectionTestResult> {
+  public async testConnection(override?: Partial<ShopifyConfig> & { skipSslVerify?: boolean }): Promise<ConnectionTestResult> {
     const cfg = this.getConfig(override);
     if (!cfg.shopDomain) {
       return {
         success: false,
         message: 'Falta el dominio de la tienda Shopify (ej. tienda.myshopify.com).',
+      };
+    }
+    if (!cfg.accessToken && !cfg.hasAccessToken) {
+      return {
+        success: false,
+        message: 'Falta el Admin API Access Token de Shopify (shpat_...).',
       };
     }
 
@@ -88,24 +94,40 @@ export class ShopifyConnector implements IPlatformConnector<ShopifyConfig> {
       };
     }
 
-    // Verificación oficial REST /admin/api/2026-01/shop.json (resto de la API usa GraphQL)
-    const verificationUrl = `https://${cleanDomain}/admin/api/2026-01/shop.json`;
+    // Verificación real contra Shopify Admin API shop.json
+    const apiVersion = cfg.apiVersion || '2026-04';
+    const rawEndpoint = (override as any)?.endpoint as string | undefined;
+    const baseOrigin = rawEndpoint && /^https?:\/\//i.test(rawEndpoint) ? rawEndpoint.replace(/\/$/, '') : `https://${cleanDomain}`;
+    const verificationUrl = `${baseOrigin}/admin/api/${apiVersion}/shop.json`;
+
     const probeRes = await IntegrationHttpClient.request<{ shop?: { name?: string; currency?: string; plan_name?: string } }>({
       url: verificationUrl,
       method: 'GET',
       headers: this.getAuthHeaders(cfg),
-      timeoutMs: 3500,
+      timeoutMs: 5000,
+      skipSslVerify: Boolean((override as any)?.skipSslVerify),
     });
 
-    if (!probeRes.offlineFallback && (probeRes.statusCode === 401 || probeRes.statusCode === 403)) {
+    const current = IntegrationsConfigStore.loadConfig();
+
+    if (probeRes.offlineFallback || !probeRes.ok) {
+      const errMsg = probeRes.offlineFallback
+        ? `No se pudo alcanzar Shopify en ${verificationUrl} (${probeRes.rawBody})`
+        : `Shopify rechazó la conexión (HTTP ${probeRes.statusCode}) en ${verificationUrl}`;
+      current.shopify = {
+        ...current.shopify,
+        ...cfg,
+        status: 'error',
+        lastError: errMsg,
+      };
+      IntegrationsConfigStore.saveConfig(current);
       return {
         success: false,
         latencyMs: probeRes.latencyMs,
-        message: `Shopify rechazó el X-Shopify-Access-Token (HTTP ${probeRes.statusCode}) en ${verificationUrl}.`,
+        message: errMsg,
       };
     }
 
-    const current = IntegrationsConfigStore.loadConfig();
     current.shopify = {
       ...current.shopify,
       ...cfg,
@@ -118,13 +140,13 @@ export class ShopifyConnector implements IPlatformConnector<ShopifyConfig> {
 
     return {
       success: true,
-      latencyMs: probeRes.latencyMs || 31,
-      message: `Conexión establecida con Shopify (${probeRes.data?.shop?.name || cleanDomain})`,
+      latencyMs: probeRes.latencyMs || 1,
+      message: `Conexión real verificada con Shopify (${probeRes.data?.shop?.name || cleanDomain})`,
       details: {
         graphQLEndpoint: this.getGraphqlEndpoint(cfg),
         verificationEndpoint: verificationUrl,
         shopName: probeRes.data?.shop?.name || cleanDomain,
-        apiVersion: cfg.apiVersion || '2026-04',
+        apiVersion,
         skuField: cfg.skuField || 'sku',
         b2bEnabled: cfg.b2bEnabled !== false,
         modernMutations: ['productSet (synchronous: true)', 'publishablePublish', 'inventorySetQuantities', 'productVariantsBulkUpdate', 'metafieldsSet'],

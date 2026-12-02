@@ -149,3 +149,47 @@ export async function getSyncTaskHistory(req: Request, res: Response, next: Next
     next(error);
   }
 }
+
+export async function redispatchPendingTasks(req: Request, res: Response, next: NextFunction) {
+  try {
+    const limit = req.body?.limit ? Number(req.body.limit) : 25;
+    const data = await syncTasksService.redispatchPendingWebhookTasks(
+      getTenantId(req),
+      Number.isFinite(limit) ? limit : 25
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function purgeWebhookExecutions(req: Request, res: Response, next: NextFunction) {
+  try {
+    const olderThanDays = req.body?.olderThanDays ? Number(req.body.olderThanDays) : 7;
+    const data = await syncTasksService.purgeWebhookExecutions(
+      getTenantId(req),
+      Number.isFinite(olderThanDays) ? olderThanDays : 7
+    );
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function uploadSyncTaskFile(req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await syncTasksService.saveTaskFile(getTenantId(req), req.params.id, req.body);
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function downloadSyncTaskFile(req: Request, res: Response, next: NextFunction) {
+  try {
+    const file = await syncTasksService.getTaskFile(getTenantId(req), req.params.id);
+    res.download(file.filePath, file.fileName);
+  } catch (error) {
+    next(error);
+  }
+}

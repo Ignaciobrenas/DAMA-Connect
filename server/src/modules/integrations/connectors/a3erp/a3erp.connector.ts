@@ -68,7 +68,7 @@ export class A3ErpConnector implements IPlatformConnector<A3ErpConfig> {
    * POST /api/Login con {"UserId", "Password"} y cabecera User-Agent obligatoria.
    * Devuelve el token JWT limpio (sin las comillas literales del texto plano de IIS).
    */
-  public async login(override?: Partial<A3ErpConfig>): Promise<{
+  public async login(override?: Partial<A3ErpConfig> & { skipSslVerify?: boolean }, allowSimulation: boolean = false): Promise<{
     success: boolean;
     accessToken?: string;
     simulated?: boolean;
@@ -96,9 +96,10 @@ export class A3ErpConnector implements IPlatformConnector<A3ErpConfig> {
       },
       body: {
         UserId: cfg.username,
-        Password: cfg.password || 'a3erp_default_pass',
+        Password: cfg.password || '',
       },
-      timeoutMs: 3500,
+      timeoutMs: 5000,
+      skipSslVerify: Boolean((override as any)?.skipSslVerify),
     });
 
     if (res.ok && res.rawBody) {
@@ -112,6 +113,24 @@ export class A3ErpConnector implements IPlatformConnector<A3ErpConfig> {
           message: `Autenticación JWT exitosa contra Sit.a3ERP.Api en ${cleanBaseUrl}`,
         };
       }
+      return {
+        success: false,
+        simulated: false,
+        latencyMs: res.latencyMs,
+        message: `Sit.a3ERP.Api respondió HTTP ${res.statusCode} pero no devolvió un JWT válido.`,
+      };
+    }
+
+    if (!allowSimulation) {
+      const detail = res.offlineFallback
+        ? res.rawBody
+        : `HTTP ${res.statusCode}: ${res.rawBody?.slice(0, 160) || 'Credenciales rechazadas o servicio inaccesible'}`;
+      return {
+        success: false,
+        simulated: false,
+        latencyMs: res.latencyMs,
+        message: `No se pudo conectar con Sit.a3ERP.Api en ${cleanBaseUrl} (${detail})`,
+      };
     }
 
     const simulatedJwt = `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${Buffer.from(
@@ -127,7 +146,7 @@ export class A3ErpConnector implements IPlatformConnector<A3ErpConfig> {
     };
   }
 
-  public async testConnection(override?: Partial<A3ErpConfig>): Promise<ConnectionTestResult> {
+  public async testConnection(override?: Partial<A3ErpConfig> & { skipSslVerify?: boolean }): Promise<ConnectionTestResult> {
     const cfg = this.getConfig(override);
     if (!cfg.baseUrl) {
       return { success: false, message: 'Falta la URL del endpoint de a3ERP (ej. http://172.30.4.129:4433).' };
@@ -143,12 +162,24 @@ export class A3ErpConnector implements IPlatformConnector<A3ErpConfig> {
       return { success: false, message: 'La URL del servidor a3ERP no tiene un formato válido.' };
     }
 
-    const loginRes = await this.login(cfg);
-    if (!loginRes.success) {
-      return { success: false, message: loginRes.message };
+    const loginRes = await this.login(override || cfg, false);
+    const current = IntegrationsConfigStore.loadConfig();
+
+    if (!loginRes.success || loginRes.simulated) {
+      current.a3erp = {
+        ...current.a3erp,
+        ...cfg,
+        status: 'error',
+        lastError: loginRes.message,
+      };
+      IntegrationsConfigStore.saveConfig(current);
+      return {
+        success: false,
+        latencyMs: loginRes.latencyMs,
+        message: loginRes.message,
+      };
     }
 
-    const current = IntegrationsConfigStore.loadConfig();
     current.a3erp = {
       ...current.a3erp,
       ...cfg,

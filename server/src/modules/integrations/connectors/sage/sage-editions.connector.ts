@@ -7,6 +7,7 @@ import {
   SyncOperationResult,
 } from '../../core/connector.interface';
 import { IntegrationsConfigStore } from '../../core/config.store';
+import { IntegrationHttpClient } from '../../core/http-client';
 
 export class SageOneConnector implements IPlatformConnector<SageOneConfig> {
   public readonly id = 'sage_one' as const;
@@ -15,7 +16,7 @@ export class SageOneConnector implements IPlatformConnector<SageOneConfig> {
   public readonly protocol = 'Sage Accounting REST API v3.1 / OAuth 2.0';
   public readonly supportedOperations = ['test', 'sync_ledger'];
 
-  public async testConnection(config?: Partial<SageOneConfig>): Promise<ConnectionTestResult> {
+  public async testConnection(config?: Partial<SageOneConfig> & { skipSslVerify?: boolean }): Promise<ConnectionTestResult> {
     const current = IntegrationsConfigStore.loadConfig();
     const cfg = { ...(current.sage_one || {}), ...(config || {}) } as SageOneConfig;
     const hasAuth = cfg.apiKey || cfg.hasApiKey || (cfg.clientId && (cfg.clientSecret || cfg.hasClientSecret));
@@ -27,10 +28,28 @@ export class SageOneConnector implements IPlatformConnector<SageOneConfig> {
       };
     }
 
+    const baseUrl = (cfg.apiUrl || 'https://api.accounting.sage.com/v3.1').replace(/\/$/, '');
     try {
-      if (cfg.apiUrl) new URL(cfg.apiUrl);
+      new URL(baseUrl);
     } catch {
       return { success: false, message: 'La URL de Sage One API no es válida.' };
+    }
+
+    const res = await IntegrationHttpClient.request({
+      url: `${baseUrl}/businesses`,
+      method: 'GET',
+      headers: cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {},
+      timeoutMs: 5000,
+      skipSslVerify: Boolean((config as any)?.skipSslVerify),
+    });
+
+    if (res.offlineFallback || !res.ok) {
+      const errMsg = res.offlineFallback
+        ? `No se pudo contactar con Sage One en ${baseUrl}/businesses (${res.rawBody})`
+        : `Sage One rechazó las credenciales (HTTP ${res.statusCode})`;
+      current.sage_one = { ...current.sage_one!, ...cfg, status: 'error', lastError: errMsg };
+      IntegrationsConfigStore.saveConfig(current);
+      return { success: false, latencyMs: res.latencyMs, message: errMsg };
     }
 
     current.sage_one = {
@@ -45,11 +64,11 @@ export class SageOneConnector implements IPlatformConnector<SageOneConfig> {
 
     return {
       success: true,
-      message: `Conexión verificada con Sage Business Cloud (Sage One) en ${cfg.apiUrl || 'https://api.accounting.sage.com/v3.1'}`,
+      latencyMs: res.latencyMs,
+      message: `Conexión real verificada con Sage Business Cloud (Sage One) en ${baseUrl}`,
       details: {
         version: 'Sage Business Cloud Accounting API v3.1',
         businessId: cfg.businessId || 'SBC-ACCOUNT-001',
-        syncCapabilities: ['Contactos / Clientes', 'Catálogo de Artículos', 'Facturas de Venta', 'Impuestos SII'],
       },
     };
   }
@@ -135,7 +154,7 @@ export class Sage50Connector implements IPlatformConnector<Sage50Config> {
   public readonly protocol = 'SData Protocol & Desktop Engine';
   public readonly supportedOperations = ['test', 'sync_sdata'];
 
-  public async testConnection(config?: Partial<Sage50Config>): Promise<ConnectionTestResult> {
+  public async testConnection(config?: Partial<Sage50Config> & { skipSslVerify?: boolean }): Promise<ConnectionTestResult> {
     const current = IntegrationsConfigStore.loadConfig();
     const cfg = { ...(current.sage_50 || {}), ...(config || {}) } as Sage50Config;
     const hasAuth = cfg.password || cfg.hasPassword || cfg.apiKey || cfg.hasApiKey;
@@ -146,11 +165,37 @@ export class Sage50Connector implements IPlatformConnector<Sage50Config> {
         message: 'Falta la contraseña de usuario o API Key para conectar con Sage 50.',
       };
     }
+    if (!cfg.endpointUrl) {
+      return { success: false, message: 'Falta la URL del endpoint SData/Desktop de Sage 50.' };
+    }
 
     try {
-      if (cfg.endpointUrl) new URL(cfg.endpointUrl);
+      new URL(cfg.endpointUrl);
     } catch {
       return { success: false, message: 'La URL del endpoint SData/Desktop de Sage 50 no es válida.' };
+    }
+
+    const headers: Record<string, string> = {};
+    if (cfg.apiKey) headers['X-API-Key'] = cfg.apiKey;
+    else if (cfg.username && cfg.password) {
+      headers['Authorization'] = `Basic ${Buffer.from(`${cfg.username}:${cfg.password}`).toString('base64')}`;
+    }
+
+    const res = await IntegrationHttpClient.request({
+      url: cfg.endpointUrl,
+      method: 'GET',
+      headers,
+      timeoutMs: 5000,
+      skipSslVerify: Boolean((config as any)?.skipSslVerify),
+    });
+
+    if (res.offlineFallback || !res.ok) {
+      const errMsg = res.offlineFallback
+        ? `No se pudo contactar con Sage 50 SData en ${cfg.endpointUrl} (${res.rawBody})`
+        : `Sage 50 SData devolvió error HTTP ${res.statusCode}`;
+      current.sage_50 = { ...current.sage_50!, ...cfg, status: 'error', lastError: errMsg };
+      IntegrationsConfigStore.saveConfig(current);
+      return { success: false, latencyMs: res.latencyMs, message: errMsg };
     }
 
     current.sage_50 = {
@@ -165,11 +210,11 @@ export class Sage50Connector implements IPlatformConnector<Sage50Config> {
 
     return {
       success: true,
-      message: `Enlace establecido con Sage 50cloud (${cfg.companyName || 'Empresa Sage 50'})`,
+      latencyMs: res.latencyMs,
+      message: `Enlace real verificado con Sage 50cloud en ${cfg.endpointUrl}`,
       details: {
-        endpoint: cfg.endpointUrl || 'http://localhost:5493/sdata/sage50',
+        endpoint: cfg.endpointUrl,
         fiscalYear: cfg.fiscalYear || '2026',
-        syncCapabilities: ['Plan General Contable', 'Subcuentas de Clientes (430)', 'Facturas Expedidas', 'Control de Stock'],
       },
     };
   }

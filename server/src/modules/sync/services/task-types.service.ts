@@ -1,5 +1,6 @@
 import { prisma } from '../../../prisma';
 import { getRequiredPermissions } from '../constants/entity-permissions';
+import { SecretCipher } from '../crypto/secret-cipher';
 import { ensureTenantSyncDefaults } from '../seeds/sync-defaults.seed';
 import {
   safeJsonParse,
@@ -42,6 +43,17 @@ export interface CreateTaskTypeInput {
   color?: string;
   isActive?: boolean;
   isSystem?: boolean;
+  orchestratorWorkflowId?: string | null;
+  workflow?: {
+    name: string;
+    url: string;
+    webhookUrl?: string | null;
+    authToken?: string | null;
+    version?: string | null;
+    description?: string | null;
+    tags?: string[];
+    isActive?: boolean;
+  };
   workflowConfig?: TaskWorkflowConfig;
   supportedChannelTypeIds?: string[];
   supportedChannelVersionIds?: string[];
@@ -59,8 +71,18 @@ export interface CreateTaskTypeInput {
 }
 
 function formatTaskType(row: any) {
+  const wf = row.orchestratorWorkflow
+    ? {
+        ...row.orchestratorWorkflow,
+        authToken: row.orchestratorWorkflow.authToken ? '***' : null,
+        hasAuthToken: Boolean(row.orchestratorWorkflow.authToken),
+        tags: safeJsonParse<string[]>(row.orchestratorWorkflow.tags, []),
+      }
+    : null;
+
   return {
     ...row,
+    orchestratorWorkflow: wf,
     workflowConfig: safeJsonParse<TaskWorkflowConfig>(row.workflowConfig, { mode: 'connector' }),
     supportedChannelTypeIds: safeJsonParse<string[]>(row.supportedChannelTypeIds, []),
     supportedChannelVersionIds: safeJsonParse<string[]>(row.supportedChannelVersionIds, []),
@@ -200,6 +222,7 @@ export class TaskTypesService {
       },
       include: {
         category: true,
+        orchestratorWorkflow: true,
         parameters: { orderBy: { order: 'asc' } },
         _count: { select: { tasks: true } },
       },
@@ -229,6 +252,7 @@ export class TaskTypesService {
       where: { id, tenantId },
       include: {
         category: true,
+        orchestratorWorkflow: true,
         parameters: { orderBy: { order: 'asc' } },
         _count: { select: { tasks: true } },
       },
@@ -252,8 +276,31 @@ export class TaskTypesService {
       }
     }
 
-    if (input.workflowConfig?.mode === 'webhook' && input.workflowConfig.webhookUrl) {
+    if (input.orchestratorWorkflowId) {
+      const wf = await prisma.orchestratorWorkflow.findFirst({
+        where: { id: input.orchestratorWorkflowId, tenantId },
+        select: { id: true },
+      });
+      if (!wf) {
+        throw new SyncHttpError(
+          400,
+          `Orchestrator workflow "${input.orchestratorWorkflowId}" does not exist`
+        );
+      }
+    }
+
+    if (
+      (input.workflowConfig?.mode === 'webhook' || input.workflowConfig?.mode === 'orchestrator') &&
+      input.workflowConfig.webhookUrl
+    ) {
       assertSafeOutboundUrl(input.workflowConfig.webhookUrl);
+    }
+
+    if (input.workflow?.url) {
+      assertSafeOutboundUrl(input.workflow.url);
+    }
+    if (input.workflow?.webhookUrl) {
+      assertSafeOutboundUrl(input.workflow.webhookUrl);
     }
 
     if (input.supportedChannelTypeIds && input.supportedChannelTypeIds.length > 0) {
@@ -295,6 +342,37 @@ export class TaskTypesService {
     }
 
     const created = await prisma.$transaction(async (tx) => {
+      let resolvedOrchestratorWorkflowId: string | null = input.orchestratorWorkflowId || null;
+
+      if (!resolvedOrchestratorWorkflowId && input.workflow?.name?.trim() && input.workflow?.url?.trim()) {
+        const wf = await tx.orchestratorWorkflow.create({
+          data: {
+            tenantId,
+            name: input.workflow.name.trim(),
+            url: input.workflow.url.trim(),
+            webhookUrl: input.workflow.webhookUrl?.trim() || null,
+            authToken:
+              input.workflow.authToken && input.workflow.authToken !== '***'
+                ? SecretCipher.encryptString(input.workflow.authToken)
+                : null,
+            version: input.workflow.version || '1.0.0',
+            description: input.workflow.description || null,
+            tags: JSON.stringify(Array.isArray(input.workflow.tags) ? input.workflow.tags : []),
+            isActive: input.workflow.isActive ?? true,
+          },
+        });
+        resolvedOrchestratorWorkflowId = wf.id;
+      }
+
+      const effectiveWorkflowConfig: TaskWorkflowConfig =
+        input.workflowConfig ||
+        (resolvedOrchestratorWorkflowId
+          ? {
+              mode: 'orchestrator',
+              orchestratorWorkflowId: resolvedOrchestratorWorkflowId,
+            }
+          : { mode: 'connector' });
+
       const taskType = await tx.syncTaskType.create({
         data: {
           tenantId,
@@ -305,7 +383,8 @@ export class TaskTypesService {
           color: input.color || '#2563eb',
           isActive: input.isActive ?? true,
           isSystem: Boolean(input.isSystem),
-          workflowConfig: JSON.stringify(input.workflowConfig || { mode: 'connector' }),
+          orchestratorWorkflowId: resolvedOrchestratorWorkflowId,
+          workflowConfig: JSON.stringify(effectiveWorkflowConfig),
           supportedChannelTypeIds: JSON.stringify(input.supportedChannelTypeIds || []),
           supportedChannelVersionIds: JSON.stringify(input.supportedChannelVersionIds || []),
           dataEntityType: input.dataEntityType || 'products',
@@ -359,7 +438,11 @@ export class TaskTypesService {
 
       return tx.syncTaskType.findUniqueOrThrow({
         where: { id: taskType.id },
-        include: { category: true, parameters: { orderBy: { order: 'asc' } } },
+        include: {
+          category: true,
+          orchestratorWorkflow: true,
+          parameters: { orderBy: { order: 'asc' } },
+        },
       });
     });
 
@@ -385,6 +468,50 @@ export class TaskTypesService {
     await this.validateTaskTypeRelations(tenantId, input);
 
     const updated = await prisma.$transaction(async (tx) => {
+      let nextOrchestratorWorkflowId = input.orchestratorWorkflowId;
+      if (input.workflow?.name?.trim() && input.workflow?.url?.trim()) {
+        if (existing.orchestratorWorkflowId && nextOrchestratorWorkflowId === undefined) {
+          await tx.orchestratorWorkflow.update({
+            where: { id: existing.orchestratorWorkflowId },
+            data: {
+              name: input.workflow.name.trim(),
+              url: input.workflow.url.trim(),
+              webhookUrl: input.workflow.webhookUrl?.trim() || null,
+              ...(input.workflow.authToken && input.workflow.authToken !== '***'
+                ? { authToken: SecretCipher.encryptString(input.workflow.authToken) }
+                : {}),
+              ...(input.workflow.version !== undefined ? { version: input.workflow.version } : {}),
+              ...(input.workflow.description !== undefined
+                ? { description: input.workflow.description }
+                : {}),
+              ...(input.workflow.tags !== undefined
+                ? { tags: JSON.stringify(input.workflow.tags) }
+                : {}),
+              ...(input.workflow.isActive !== undefined ? { isActive: input.workflow.isActive } : {}),
+            },
+          });
+          nextOrchestratorWorkflowId = existing.orchestratorWorkflowId;
+        } else if (!nextOrchestratorWorkflowId) {
+          const wf = await tx.orchestratorWorkflow.create({
+            data: {
+              tenantId,
+              name: input.workflow.name.trim(),
+              url: input.workflow.url.trim(),
+              webhookUrl: input.workflow.webhookUrl?.trim() || null,
+              authToken:
+                input.workflow.authToken && input.workflow.authToken !== '***'
+                  ? SecretCipher.encryptString(input.workflow.authToken)
+                  : null,
+              version: input.workflow.version || '1.0.0',
+              description: input.workflow.description || null,
+              tags: JSON.stringify(Array.isArray(input.workflow.tags) ? input.workflow.tags : []),
+              isActive: input.workflow.isActive ?? true,
+            },
+          });
+          nextOrchestratorWorkflowId = wf.id;
+        }
+      }
+
       await tx.syncTaskType.update({
         where: { id },
         data: {
@@ -394,6 +521,9 @@ export class TaskTypesService {
           ...(input.icon !== undefined ? { icon: input.icon } : {}),
           ...(input.color !== undefined ? { color: input.color } : {}),
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+          ...(nextOrchestratorWorkflowId !== undefined
+            ? { orchestratorWorkflowId: nextOrchestratorWorkflowId }
+            : {}),
           ...(input.workflowConfig !== undefined
             ? { workflowConfig: JSON.stringify(input.workflowConfig) }
             : {}),
@@ -448,7 +578,11 @@ export class TaskTypesService {
 
       return tx.syncTaskType.findUniqueOrThrow({
         where: { id },
-        include: { category: true, parameters: { orderBy: { order: 'asc' } } },
+        include: {
+          category: true,
+          orchestratorWorkflow: true,
+          parameters: { orderBy: { order: 'asc' } },
+        },
       });
     });
 
@@ -477,6 +611,7 @@ export class TaskTypesService {
       color: source.color,
       isActive: true,
       isSystem: false,
+      orchestratorWorkflowId: source.orchestratorWorkflowId ?? null,
       workflowConfig: source.workflowConfig,
       supportedChannelTypeIds: source.supportedChannelTypeIds,
       supportedChannelVersionIds: source.supportedChannelVersionIds,
@@ -511,7 +646,11 @@ export class TaskTypesService {
     const updated = await prisma.syncTaskType.update({
       where: { id },
       data: { isActive: isActive !== undefined ? isActive : !existing.isActive },
-      include: { category: true, parameters: { orderBy: { order: 'asc' } } },
+      include: {
+        category: true,
+        orchestratorWorkflow: true,
+        parameters: { orderBy: { order: 'asc' } },
+      },
     });
     return formatTaskType(updated);
   }

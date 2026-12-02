@@ -126,6 +126,7 @@ export interface ApiCredentials {
 }
 
 export interface DatabaseCredentials {
+  engine?: 'postgresql' | 'postgres' | 'mysql' | 'mssql' | 'generic';
   host: string;
   port: number;
   username: string;
@@ -172,7 +173,8 @@ export interface ApiKeyPermissionRule {
 }
 
 export interface TaskWorkflowConfig {
-  mode: 'connector' | 'webhook';
+  mode: 'connector' | 'webhook' | 'orchestrator';
+  orchestratorWorkflowId?: string;
   connectorKey?: string;
   operation?: string;
   webhookUrl?: string;
