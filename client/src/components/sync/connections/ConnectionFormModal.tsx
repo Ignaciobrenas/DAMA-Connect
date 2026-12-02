@@ -85,7 +85,14 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
 
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [showAdvancedStoam, setShowAdvancedStoam] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    success: boolean;
+    message: string;
+    latencyMs?: number;
+    reportedVersion?: string;
+    licenseAlertLevel?: string | null;
+  } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -155,6 +162,10 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
     setCredentials((prev) => ({ ...prev, [key]: value }));
   };
 
+  const updateConfigField = (key: string, value: any) => {
+    setConfig((prev) => ({ ...prev, [key]: value }));
+  };
+
   const handleTestDraft = async () => {
     setTesting(true);
     setTestResult(null);
@@ -167,9 +178,15 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
         config,
         connectorKey: activeChannelType?.connectorKey || undefined,
       });
+      const data = res.data || {};
       setTestResult({
         success: Boolean(res.success),
-        message: res.message || (res.success ? 'Conexión verificada correctamente' : 'Fallo en la verificación'),
+        message:
+          res.message ||
+          (res.success ? 'Conexión verificada correctamente' : 'Fallo en la verificación'),
+        latencyMs: data.latencyMs,
+        reportedVersion: data.reportedVersion,
+        licenseAlertLevel: data.licenseAlertLevel,
       });
     } catch (err: any) {
       setTestResult({ success: false, message: err?.message || 'Error al probar la conexión' });
@@ -576,6 +593,191 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                     </div>
                   </>
                 )}
+
+                {authType === 'oauth_authorization_code' && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Authorization URL (auth_url)
+                      </label>
+                      <input
+                        type="url"
+                        placeholder="https://.../oauth/authorize"
+                        value={credentials.auth_url || ''}
+                        onChange={(e) => updateCredentialField('auth_url', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl text-sm font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Redirect URI (Opcional)
+                      </label>
+                      <input
+                        type="url"
+                        placeholder="http://localhost:4000/api/sync/connections/oauth/callback"
+                        value={credentials.redirect_uri || ''}
+                        onChange={(e) => updateCredentialField('redirect_uri', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl text-sm font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex-1 min-w-[200px]">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Scopes (Opcional)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="read_products write_orders"
+                          value={credentials.scope || ''}
+                          onChange={(e) => updateCredentialField('scope', e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl text-sm font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                        />
+                      </div>
+                      {editingConnection && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await syncHubService.initiateOAuth(editingConnection.id);
+                            if (res?.authUrl) {
+                              window.open(res.authUrl, 'dama_oauth_popup', 'width=640,height=720');
+                            }
+                          }}
+                          className="mt-5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0F2D6B] hover:bg-[#163B8C] text-white"
+                        >
+                          Autorizar OAuth 2.0
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {authType === 'soap_session' && (
+                  <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Ruta Login SOAP (soap_login_path)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="/Service.asmx"
+                        value={config.soap_login_path || ''}
+                        onChange={(e) => updateConfigField('soap_login_path', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Expresión Éxito / Sesión (Regex)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="<SessionId>([^<]+)</SessionId>"
+                        value={config.soap_session_pattern || ''}
+                        onChange={(e) => updateConfigField('soap_session_pattern', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Plantilla XML Login (soporta {'{{username}}'} y {'{{password}}'})
+                      </label>
+                      <textarea
+                        rows={3}
+                        placeholder="<soap:Envelope>...</soap:Envelope>"
+                        value={config.soap_login_body || ''}
+                        onChange={(e) => updateConfigField('soap_login_body', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="sm:col-span-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/80">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedStoam((prev) => !prev)}
+                    className="text-xs font-bold text-[#0F2D6B] dark:text-sky-300 hover:underline"
+                  >
+                    {showAdvancedStoam ? '▼ Ocultar' : '▶ Mostrar'} Opciones Avanzadas Stoam / ERP (SSL, Verification Endpoint, Auth Quirks)
+                  </button>
+
+                  {showAdvancedStoam && (
+                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700">
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Endpoint de Verificación (verification_endpoint)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="/api/v1/health o /customers?limit=1"
+                          value={config.verification_endpoint || ''}
+                          onChange={(e) => updateConfigField('verification_endpoint', e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Ruta JSON Versión (version_field)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="meta.version"
+                          value={config.version_field || ''}
+                          onChange={(e) => updateConfigField('version_field', e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Ruta JSON Expiración Licencia
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="meta.license.expires_at"
+                          value={config.license_expiry_field || ''}
+                          onChange={(e) => updateConfigField('license_expiry_field', e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                        />
+                      </div>
+                      <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={config.skip_ssl_verify === true}
+                          onChange={(e) => updateConfigField('skip_ssl_verify', e.target.checked)}
+                        />
+                        <span>Omitir verificación TLS/SSL autofirmada</span>
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={config.auth_in_query === true}
+                          onChange={(e) => updateConfigField('auth_in_query', e.target.checked)}
+                        />
+                        <span>Enviar autenticación en Query Params</span>
+                      </label>
+                      {authType === 'oauth_password' && (
+                        <>
+                          <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={config.skip_grant_type === true}
+                              onChange={(e) => updateConfigField('skip_grant_type', e.target.checked)}
+                            />
+                            <span>Omitir grant_type=password (ERP APIs)</span>
+                          </label>
+                          <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={config.raw_token_response === true}
+                              onChange={(e) => updateConfigField('raw_token_response', e.target.checked)}
+                            />
+                            <span>Respuesta de token en texto plano (no JSON)</span>
+                          </label>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -629,18 +831,34 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
                   />
                 </div>
                 {transportType === 'database' && (
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Base de Datos
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={credentials.database || ''}
-                      onChange={(e) => updateCredentialField('database', e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
-                    />
-                  </div>
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Motor de Base de Datos
+                      </label>
+                      <select
+                        value={credentials.engine || 'postgresql'}
+                        onChange={(e) => updateCredentialField('engine', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                      >
+                        <option value="postgresql">PostgreSQL</option>
+                        <option value="mysql">MySQL / MariaDB</option>
+                        <option value="mssql">SQL Server (MSSQL)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Base de Datos
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={credentials.database || ''}
+                        onChange={(e) => updateCredentialField('database', e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                      />
+                    </div>
+                  </>
                 )}
               </div>
             )}
@@ -752,18 +970,28 @@ export const ConnectionFormModal: React.FC<ConnectionFormModalProps> = ({
           {/* Inline Draft Probe Feedback */}
           {testResult && (
             <div
-              className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+              className={`p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
                 testResult.success
                   ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
                   : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
               }`}
             >
-              {testResult.success ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-              ) : (
-                <XCircle className="w-4 h-4 shrink-0" />
-              )}
-              <span>{testResult.message}</span>
+              <div className="flex items-center gap-2 min-w-0">
+                {testResult.success ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <XCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span className="break-words">{testResult.message}</span>
+              </div>
+              <div className="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+                {testResult.latencyMs !== undefined && <span>{testResult.latencyMs}ms</span>}
+                {testResult.reportedVersion && (
+                  <span className="px-1.5 py-0.5 rounded bg-white/70 dark:bg-slate-900/70">
+                    v{testResult.reportedVersion}
+                  </span>
+                )}
+              </div>
             </div>
           )}
 

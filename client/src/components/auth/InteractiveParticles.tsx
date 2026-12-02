@@ -26,8 +26,8 @@ interface Ripple {
   alpha: number;
 }
 
-const DARK_TINTS = ['255, 255, 255', '246, 196, 83', '108, 192, 211', '54, 162, 188'];
-const LIGHT_TINTS = ['10, 37, 64', '10, 110, 135', '194, 124, 12', '15, 23, 42'];
+const DARK_TINTS = ['248, 250, 252', '59, 130, 246', '96, 165, 250', '14, 116, 144'];
+const LIGHT_TINTS = ['10, 23, 48', '30, 58, 138', '29, 78, 216', '15, 92, 135'];
 
 /**
  * Lightweight interactive Canvas 2D constellation particle layer designed to sit

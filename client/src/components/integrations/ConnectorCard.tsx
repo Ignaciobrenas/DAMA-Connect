@@ -63,7 +63,7 @@ export const ConnectorCard: React.FC<ConnectorCardProps> = ({
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
-      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 flex flex-col justify-between hover:shadow-lg transition-all relative overflow-hidden group"
+      className="glass-card rounded-2xl p-6 flex flex-col justify-between hover:shadow-lg transition-all relative overflow-hidden group"
     >
       <div>
         <div className="flex items-start justify-between gap-4 mb-4">
@@ -173,7 +173,7 @@ export const ConnectorCard: React.FC<ConnectorCardProps> = ({
           </div>
         )}
 
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             onClick={(e) => onTestConnection(item.id, e)}
             disabled={isTesting}
@@ -221,7 +221,7 @@ export const ConnectorCard: React.FC<ConnectorCardProps> = ({
           <button
             data-testid={`connector-config-btn-${item.id}`}
             onClick={() => onOpenConfig(item.id)}
-            className="py-2 px-3 bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-opacity active:scale-95"
+            className="py-2 px-3 bg-[#0F2D6B] hover:bg-[#163B8C] dark:bg-[#1D4ED8] dark:hover:bg-[#2563EB] text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors active:scale-95 shrink-0"
             title={isAdmin ? 'Configurar credenciales' : 'Ver parámetros configurados'}
           >
             {isAdmin ? <Settings2 className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}

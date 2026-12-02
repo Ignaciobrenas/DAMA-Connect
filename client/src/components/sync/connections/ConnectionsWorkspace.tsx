@@ -95,13 +95,42 @@ export const ConnectionsWorkspace: React.FC<ConnectionsWorkspaceProps> = ({ isAd
     try {
       const res = await syncHubService.testConnection(id);
       if (res.success) {
-        toast.success('Conexión verificada', res.message || 'Prueba completada');
+        toast.success('Conexión verificada en vivo', res.message || 'Prueba completada');
       } else {
-        toast.error('Error en la conexión', res.message || 'La prueba ha fallado');
+        toast.error('Conexión rechazada o inaccesible', res.message || 'La prueba ha fallado');
+      }
+      await loadData();
+    } catch (err: any) {
+      toast.error('Error probando conexión', err?.message || 'Error inesperado');
+    } finally {
+      setTestingId(null);
+    }
+  };
+
+  const handleTestHealth = async (id: string) => {
+    setTestingId(id);
+    try {
+      const res = await syncHubService.testHealth(id);
+      if (res.success) {
+        toast.success('Health Endpoint OK', res.message || 'Respuesta 200 OK');
+      } else {
+        toast.error('Health Endpoint falló', res.message || 'Error en verification_endpoint');
       }
       await loadData();
     } finally {
       setTestingId(null);
+    }
+  };
+
+  const handleInitiateOAuth = async (id: string) => {
+    try {
+      const res = await syncHubService.initiateOAuth(id);
+      if (res?.authUrl) {
+        window.open(res.authUrl, 'dama_oauth_popup', 'width=640,height=720');
+        toast.success('Ventana OAuth 2.0 abierta', 'Completa la autorización en la ventana emergente.');
+      }
+    } catch (err: any) {
+      toast.error('No se pudo iniciar OAuth', err?.message || 'Verifica client_id, auth_url y redirect_uri');
     }
   };
 
@@ -257,20 +286,31 @@ export const ConnectionsWorkspace: React.FC<ConnectionsWorkspaceProps> = ({ isAd
               {filteredConnections.map((conn) => (
                 <div
                   key={conn.id}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:shadow-md transition-all space-y-4"
+                  className="glass-card rounded-2xl p-5 hover:shadow-md transition-all space-y-4"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                        <h4 className="text-sm font-bold text-[#0A1730] dark:text-white truncate">
                           {conn.channel?.name || 'Canal sin nombre'}
                         </h4>
                         <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                          {conn.channel?.channelType?.name} {conn.channel?.versionType?.version}
+                          {conn.channel?.channelType?.name} {conn.reportedVersion || conn.channel?.versionType?.version}
                         </span>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300">
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-50 dark:bg-blue-950/50 text-[#0F2D6B] dark:text-sky-300">
                           {conn.environment?.name}
                         </span>
+                        {conn.licenseAlertLevel && (
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                              conn.licenseAlertLevel === 'expired' || conn.licenseAlertLevel === 'critical'
+                                ? 'bg-rose-100 text-rose-700'
+                                : 'bg-amber-100 text-amber-700'
+                            }`}
+                          >
+                            Licencia: {conn.licenseAlertLevel}
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs font-mono text-slate-500 truncate">{conn.endpoint}</p>
                     </div>
@@ -317,6 +357,25 @@ export const ConnectionsWorkspace: React.FC<ConnectionsWorkspaceProps> = ({ isAd
                       {conn.lastTest ? `Última prueba: ${new Date(conn.lastTest).toLocaleString()}` : 'Sin probar todavía'}
                     </span>
                     <div className="flex items-center gap-1.5">
+                      {conn.type === 'api' && conn.credentials?.auth_type === 'oauth_authorization_code' && isAdmin && (
+                        <button
+                          onClick={() => handleInitiateOAuth(conn.id)}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-[#0F2D6B] dark:bg-blue-950/50 dark:text-sky-300"
+                          title="Iniciar flujo OAuth 2.0"
+                        >
+                          Autorizar OAuth
+                        </button>
+                      )}
+                      {conn.type === 'api' && conn.config?.verification_endpoint && (
+                        <button
+                          onClick={() => handleTestHealth(conn.id)}
+                          disabled={testingId === conn.id}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                          title="Probar solamente verification_endpoint"
+                        >
+                          Health
+                        </button>
+                      )}
                       <button
                         onClick={() => handleTestConnection(conn.id)}
                         disabled={testingId === conn.id}

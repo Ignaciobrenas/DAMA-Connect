@@ -24,6 +24,7 @@ import {
 import { apiRequest } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import { soundService } from '../services/sound';
+import { AuroraBackdrop } from '../components/layout/AuroraBackdrop';
 
 export const Onboarding: React.FC<{ onComplete?: () => void }> = ({ onComplete }) => {
   const toast = useToast();
@@ -50,8 +51,8 @@ export const Onboarding: React.FC<{ onComplete?: () => void }> = ({ onComplete }
   const [website, setWebsite] = useState('');
 
   // Step 3: Branding
-  const [primaryColor, setPrimaryColor] = useState('#072053');
-  const [secondaryColor, setSecondaryColor] = useState('#2563EB');
+  const [primaryColor, setPrimaryColor] = useState('#1E3A8A');
+  const [secondaryColor, setSecondaryColor] = useState('#0A1730');
   const [logoUrl, setLogoUrl] = useState('');
 
   // Step 4: Admin & Team
@@ -245,7 +246,8 @@ export const Onboarding: React.FC<{ onComplete?: () => void }> = ({ onComplete }
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-between py-10 px-4 sm:px-6">
+    <div className="min-h-screen relative flex flex-col justify-between py-10 px-4 sm:px-6">
+      <AuroraBackdrop />
       <div className="max-w-3xl mx-auto w-full space-y-8">
         {/* Header Branding */}
         <div className="text-center space-y-2">

@@ -1,5 +1,4 @@
-import React from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard,
   TrendingUp,
@@ -11,6 +10,8 @@ import {
   Cpu,
   MessageSquare,
   ChevronLeft,
+  ChevronDown,
+  ChevronRight,
   BarChart3,
   Zap,
   Lock,
@@ -32,7 +33,6 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
-import { useBranding } from '../../context/BrandingContext';
 import { useModules, CompanyModulesConfig } from '../../context/ModulesContext';
 import { DynamicIcon, IconAnimationVariant } from '../ui/DynamicIcon';
 import { soundService } from '../../services/sound';
@@ -64,12 +64,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { t } = useLanguage();
   const { user, hasPermission, updatePreferences } = useAuth();
-  const { branding, getLogo } = useBranding();
   const { isModuleEnabled } = useModules();
 
   const isCollapsed = Boolean(user?.preferences?.sidebarCollapsed);
   const userHiddenItems = user?.preferences?.sidebarHiddenItems || [];
   const userOrder = user?.preferences?.sidebarOrder || [];
+  const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({
+    main: false,
+    commercial: true,
+    operations: true,
+    communication: true,
+    system: true,
+  });
 
   const rawNavItems: NavItemDefinition[] = [
     // Category 1: Principal & Agenda
@@ -99,15 +105,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'workflows', label: t('workflows', 'Flujos de Trabajo'), icon: Cpu, route: '/workflows', category: 'communication', resource: 'workflows', moduleKey: 'workflows' },
     { id: 'integrations', label: t('integrations', 'Conectores & Integraciones'), icon: Blocks, route: '/integrations', category: 'communication', resource: 'integrations', moduleKey: 'integrations' },
 
-    // Category 5: Sistema & Recursos
+    // Category 5: Sistema & Recursos (ordered logically)
+    { id: 'reports', label: t('reportsBI', 'Informes BI & Analytics'), icon: BarChart3, route: '/reports', category: 'system', resource: 'reports', moduleKey: 'reports' },
     ...(user?.role === 'ADMIN' || user?.role === 'god'
       ? [{ id: 'admin-bi', label: 'BI & Analítica (Admin)', icon: Activity, route: '/admin-bi', category: 'system' as const, resource: 'reports' }]
       : []),
-    { id: 'reports', label: t('reportsBI', 'Informes BI & Analytics'), icon: BarChart3, route: '/reports', category: 'system', resource: 'reports', moduleKey: 'reports' },
-    { id: 'settings', label: t('settings', 'Configuración'), icon: Settings, route: '/settings', category: 'system' },
     { id: 'portal', label: t('clientPortal', 'Portal Cliente'), icon: ExternalLink, route: '/portal', category: 'system', resource: 'invoices', moduleKey: 'clientPortal' },
+    { id: 'privacy', label: t('privacyPolicy', 'Privacidad & RGPD'), icon: Lock, route: '/privacy', category: 'system' },
     { id: 'faq', label: t('faq', 'Preguntas Frecuentes'), icon: HelpCircle, route: '/faq', category: 'system' },
-    { id: 'privacy', label: t('privacyPolicy', 'Política de Privacidad'), icon: Lock, route: '/privacy', category: 'system' },
+    { id: 'settings', label: t('settings', 'Configuración'), icon: Settings, route: '/settings', category: 'system' },
   ];
 
   const categories: Array<{ id: NavItemDefinition['category']; label: string }> = [
@@ -130,12 +136,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   }
 
+  // Keep active category open when route changes
+  useEffect(() => {
+    const activeItem = rawNavItems.find((item) => item.route === currentRoute);
+    if (activeItem && collapsedCategories[activeItem.category]) {
+      setCollapsedCategories((prev) => ({ ...prev, [activeItem.category]: false }));
+    }
+  }, [currentRoute]);
+
   const isGod =
     user?.tenantId === 'god' ||
     user?.role === 'GOD' ||
     user?.role === 'ADMIN' ||
     user?.email === 'ignaciobrenas@gmail.com' ||
     user?.email === 'admin@dama-crm.local';
+
+  const toggleCategory = (catId: string) => {
+    soundService.play('toggle');
+    setCollapsedCategories((prev) => ({ ...prev, [catId]: !prev[catId] }));
+  };
 
   return (
     <>
@@ -144,47 +163,60 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div
           onClick={onClose}
           data-testid="sidebar-mobile-backdrop"
-          className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs md:hidden"
+          className="fixed inset-0 z-40 bg-[#0A1730]/45 backdrop-blur-xs md:hidden"
         />
       )}
 
-      {/* Sidebar Container */}
+      {/* Full Collapsible Glass Sidebar */}
       <aside
         data-testid="app-sidebar"
-        className={`fixed top-0 bottom-0 left-0 z-40 bg-slate-50/95 dark:bg-slate-900 border-r border-slate-200/90 dark:border-slate-800 flex flex-col transition-all duration-200 ease-out md:translate-x-0 select-none ${
+        aria-label="Navegación Principal"
+        className={`fixed top-0 bottom-0 left-0 z-40 glass-card rounded-none border-t-0 border-b-0 border-l-0 flex flex-col transition-all duration-200 ease-out md:translate-x-0 select-none ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
-        } ${isCollapsed ? 'w-16' : 'w-60'}`}
+        } ${isCollapsed ? 'w-[72px]' : 'w-64'}`}
       >
-        {/* Brand Header */}
+        {/* Brand Header: DAMA Logo ALWAYS visible & NEVER inside any box */}
         <div
           className={`flex items-center ${
             isCollapsed ? 'justify-center px-2' : 'justify-between px-4'
-          } h-14 border-b border-slate-200/80 dark:border-slate-800/80 shrink-0`}
+          } h-16 border-b border-[var(--glass-divider)] shrink-0`}
         >
           <button
             type="button"
             onClick={() => {
+              soundService.play('navigation');
               onNavigate('/');
               onClose();
             }}
-            className="flex items-center gap-2.5 truncate text-left focus:outline-none group cursor-pointer"
+            title="Ir al Panel Principal"
+            className="flex items-center text-left focus:outline-none cursor-pointer transition-opacity hover:opacity-85"
           >
-            <div className="w-8 h-8 flex items-center justify-center shrink-0">
-              <img
-                src={getLogo('symbol')}
-                alt={branding.companyName}
-                className="w-7 h-7 object-contain"
-              />
-            </div>
-            {!isCollapsed && (
-              <div className="truncate min-w-0">
-                <span className="font-bold text-[13px] tracking-tight text-slate-900 dark:text-white truncate block leading-tight">
-                  {branding.companyName}
-                </span>
-                <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 block leading-tight">
-                  Enterprise Workspace
-                </span>
-              </div>
+            {isCollapsed ? (
+              <>
+                <img
+                  src="/assets/logos/dama-symbol-color.png"
+                  alt="DAMA"
+                  className="h-8 w-8 object-contain shrink-0 dark:hidden"
+                />
+                <img
+                  src="/assets/logos/dama-symbol-white.png"
+                  alt="DAMA"
+                  className="h-8 w-8 object-contain shrink-0 hidden dark:block"
+                />
+              </>
+            ) : (
+              <>
+                <img
+                  src="/assets/logos/dama-logo-color.png"
+                  alt="DAMA"
+                  className="h-8 w-auto max-w-[148px] object-contain shrink-0 dark:hidden"
+                />
+                <img
+                  src="/assets/logos/dama-logo-white.png"
+                  alt="DAMA"
+                  className="h-8 w-auto max-w-[148px] object-contain shrink-0 hidden dark:block"
+                />
+              </>
             )}
           </button>
 
@@ -192,7 +224,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg md:hidden text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+              className="p-1.5 rounded-lg md:hidden text-[#475569] dark:text-[#94A3B8] hover:text-[#0A1730] dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 transition-colors cursor-pointer"
               aria-label={t('close')}
             >
               <ChevronLeft className="w-4 h-4" />
@@ -200,8 +232,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* Navigation Items Organized by Categories */}
-        <nav className="flex-1 px-2.5 py-3 space-y-4 overflow-y-auto">
+        {/* Navigation Items Organized by Expandable / Collapsible Categories */}
+        <nav className="flex-1 px-2.5 py-3 space-y-3 overflow-y-auto">
           {categories.map((cat) => {
             const categoryItems = orderedItems.filter((item) => item.category === cat.id);
 
@@ -215,78 +247,94 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             if (visibleCategoryItems.length === 0) return null;
 
+            const isCatCollapsed = Boolean(collapsedCategories[cat.id]);
+
             return (
               <div key={cat.id} className="space-y-0.5">
                 {!isCollapsed ? (
-                  <div className="px-2.5 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    {cat.label}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleCategory(cat.id)}
+                    aria-expanded={!isCatCollapsed}
+                    className="w-full flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#475569] dark:text-[#94A3B8] hover:text-[#0A1730] dark:hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="truncate">{cat.label}</span>
+                    {isCatCollapsed ? (
+                      <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
+                    ) : (
+                      <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
+                    )}
+                  </button>
                 ) : (
-                  <div className="border-t border-slate-200/80 dark:border-slate-800/70 my-1.5 mx-2" />
+                  <>
+                    <span className="sr-only">{cat.label}</span>
+                    <div className="border-t border-[var(--glass-divider)] my-1.5 mx-2" />
+                  </>
                 )}
 
-                {visibleCategoryItems.map((item) => {
-                  const isActive = currentRoute === item.route;
+                {(!isCatCollapsed || isCollapsed) &&
+                  visibleCategoryItems.map((item) => {
+                    const isActive = currentRoute === item.route;
 
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      data-testid={`sidebar-nav-${item.id}`}
-                      onClick={() => {
-                        soundService.play('navigation');
-                        onNavigate(item.route);
-                        onClose();
-                      }}
-                      title={item.label}
-                      className={`group relative w-full flex items-center transition-all duration-150 cursor-pointer ${
-                        isCollapsed
-                          ? 'w-10 h-10 mx-auto justify-center rounded-xl'
-                          : 'gap-2.5 px-2.5 py-1.5 rounded-xl text-[12.5px]'
-                      } ${
-                        isActive
-                          ? "bg-indigo-950 text-white dark:bg-white/[0.08] dark:text-white dark:ring-1 dark:ring-white/10 font-semibold shadow-2xs before:content-[''] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-4 before:w-[3px] before:rounded-r-full before:bg-accent-400"
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800/60 font-medium'
-                      }`}
-                    >
-                      <span className="w-5 h-5 flex items-center justify-center shrink-0">
-                        <DynamicIcon
-                          icon={item.icon}
-                          variant="bounce"
-                          size={16}
-                          active={isActive}
-                          className={
-                            isActive
-                              ? 'text-accent-300'
-                              : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-slate-100'
-                          }
-                        />
-                      </span>
-                      {!isCollapsed && (
-                        <>
-                          <span className="truncate flex-1 text-left">{item.label}</span>
-                          {isActive && (
-                            <span
-                              className="w-1.5 h-1.5 rounded-full shrink-0"
-                              style={{ backgroundColor: '#F6B535' }}
-                            />
-                          )}
-                        </>
-                      )}
-                    </button>
-                  );
-                })}
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={`sidebar-nav-${item.id}`}
+                        onClick={() => {
+                          soundService.play('navigation');
+                          onNavigate(item.route);
+                          onClose();
+                        }}
+                        title={item.label}
+                        className={`group relative w-full flex items-center transition-all duration-150 cursor-pointer ${
+                          isCollapsed
+                            ? 'w-10 h-10 mx-auto justify-center rounded-xl'
+                            : 'gap-2.5 px-2.5 py-2 rounded-xl text-[12.5px]'
+                        } ${
+                          isActive
+                            ? 'brand-solid-gradient text-white font-semibold shadow-brand'
+                            : 'text-[#334155] dark:text-[#CBD5E1] hover:text-[#0A1730] dark:hover:text-white hover:bg-white/65 dark:hover:bg-white/10 font-medium'
+                        }`}
+                      >
+                        <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                          <DynamicIcon
+                            icon={item.icon}
+                            variant="bounce"
+                            size={16}
+                            active={isActive}
+                            className={
+                              isActive
+                                ? 'text-white'
+                                : 'text-[#475569] dark:text-[#94A3B8] group-hover:text-[#0A1730] dark:group-hover:text-white'
+                            }
+                          />
+                        </span>
+                        {!isCollapsed && (
+                          <>
+                            <span className="truncate flex-1 text-left">{item.label}</span>
+                            {isActive && (
+                              <span
+                                className="w-1.5 h-1.5 rounded-full bg-[#93C5FD] shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
               </div>
             );
           })}
         </nav>
 
-        {/* System Footer & Collapse/Expand Toggle */}
-        <div className="px-3 py-2.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+        {/* System Footer & Sidebar Collapse/Expand ("Desplegable") Toggle */}
+        <div className="px-3 py-2.5 border-t border-[var(--glass-divider)] flex items-center justify-between text-[11px] text-[#475569] dark:text-[#94A3B8] shrink-0">
           {!isCollapsed && (
             <div className="flex items-center gap-2 truncate">
               <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <span className="font-mono text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
+              <span className="font-mono text-[10px] font-medium truncate">
                 v1.6.0 · {t('systemStatusActive')}
               </span>
             </div>
@@ -294,15 +342,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <button
             type="button"
+            data-testid="sidebar-collapse-toggle"
             onClick={() => {
               soundService.play('toggle');
               updatePreferences({ sidebarCollapsed: !isCollapsed });
             }}
-            className={`w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors hidden md:flex items-center justify-center cursor-pointer ${
+            className={`w-8 h-8 rounded-xl text-[#475569] dark:text-[#94A3B8] hover:text-[#0A1730] dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition-colors hidden md:flex items-center justify-center cursor-pointer ${
               isCollapsed ? 'mx-auto' : ''
             }`}
-            title={isCollapsed ? t('expandSidebar') : t('collapseSidebar')}
-            aria-label={isCollapsed ? t('expandSidebar') : t('collapseSidebar')}
+            title={isCollapsed ? t('expandSidebar', 'Desplegar menú') : t('collapseSidebar', 'Plegar menú')}
+            aria-label={isCollapsed ? t('expandSidebar', 'Desplegar menú') : t('collapseSidebar', 'Plegar menú')}
           >
             {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
           </button>

@@ -119,14 +119,22 @@ export const EcosystemConfigFields: React.FC<ConnectorFieldsProps> = ({
       return (
         <div className="space-y-4">
           <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Base URL Instancia n8n (API v1 &amp; Health)</label>
+            <input type="url" disabled={!isAdmin} placeholder="https://n8n.mi-servidor.com" value={config.baseUrl || ''} onChange={(e) => patch({ baseUrl: e.target.value })} className={inputMonoCls} />
+          </div>
+          <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">URL de Webhook n8n (Flujo de entrada hacia n8n)</label>
             <input type="url" disabled={!isAdmin} placeholder="https://n8n.mi-servidor.com/webhook/crm-trigger" value={config.webhookUrl || ''} onChange={(e) => patch({ webhookUrl: e.target.value })} className={inputMonoCls} />
           </div>
           <div>
-            {renderSecretHeader('API Key n8n (Opcional / Cabecera de autenticación)', 'n8nApiKey')}
+            {renderSecretHeader('API Key n8n (X-N8N-API-KEY / Bearer)', 'n8nApiKey')}
             <input type={showSecret['n8nApiKey'] ? 'text' : 'password'} disabled={!isAdmin} placeholder={config.hasApiKey ? '•••••••• (Preservada en servidor)' : 'n8n_api_key_xxxxxxxx'} value={config.apiKey || ''} onChange={(e) => patch({ apiKey: e.target.value })} className={inputMonoCls} />
           </div>
-          {endpoints?.n8nActionEndpoint && renderWebhookBox('Endpoint para que n8n ejecute acciones en DAMA-CRM:', endpoints.n8nActionEndpoint, 'n8n-in')}
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+            <input type="checkbox" disabled={!isAdmin} checked={Boolean(config.tlsInsecure)} onChange={(e) => patch({ tlsInsecure: e.target.checked })} className="rounded text-brand-color" />
+            <span>Permitir certificados TLS autofirmados (entornos internos/LAN)</span>
+          </label>
+          {endpoints?.n8nActionEndpoint && renderWebhookBox('Endpoint para que n8n ejecute acciones en DAMA-Connect:', endpoints.n8nActionEndpoint, 'n8n-in')}
         </div>
       );
 

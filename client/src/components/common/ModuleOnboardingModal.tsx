@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles,
@@ -54,7 +55,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 19',
     moduleTitle: 'Dashboard Ejecutivo & Tesorería',
     subtitle: 'Centro de mando en tiempo real con widgets personalizables y previsión de caja.',
-    accentColor: 'from-blue-600 to-indigo-600',
+    accentColor: 'from-[#0A1730] to-[#1E3A8A]',
     icon: LayoutDashboard,
     steps: [
       {
@@ -97,7 +98,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 02',
     moduleTitle: 'Directorio de Empresas (Accounts)',
     subtitle: 'Gestión centralizada de cuentas corporativas, validación de CIF/NIF y visión 360º.',
-    accentColor: 'from-indigo-600 to-blue-600',
+    accentColor: 'from-[#1E3A8A] to-[#1D4ED8]',
     icon: Building2,
     steps: [
       {
@@ -182,7 +183,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 04',
     moduleTitle: 'Pipeline de Ventas & Tablero Kanban',
     subtitle: 'Embudo comercial interactivo con previsión ponderada y cierre de oportunidades.',
-    accentColor: 'from-blue-600 to-violet-600',
+    accentColor: 'from-[#0F2D6B] to-[#0E7490]',
     icon: TrendingUp,
     steps: [
       {
@@ -214,7 +215,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 05',
     moduleTitle: 'Facturación, Presupuestos & Veri*Factu AEAT',
     subtitle: 'Facturación legal con huella criptográfica SHA-256 encadenada, QR tributario y firma digital.',
-    accentColor: 'from-indigo-600 to-purple-600',
+    accentColor: 'from-[#1E40AF] to-[#0E7490]',
     icon: FileText,
     steps: [
       {
@@ -267,7 +268,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 07',
     moduleTitle: 'Inventario Multi-Almacén, Traspasos Sage & Kardex',
     subtitle: 'SGA Enterprise con traspasos legales en 2 fases (Art. 9 LIVA & LOTT), lotes FEFO y PMP.',
-    accentColor: 'from-blue-700 to-cyan-600',
+    accentColor: 'from-[#0A1730] to-[#1E3A8A]',
     icon: Package,
     steps: [
       {
@@ -320,7 +321,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 09',
     moduleTitle: 'Tablero Ágil Scrum & Kanban',
     subtitle: 'Gestión de tareas técnicas, Story Points, control de horas y flujo de trabajo de ingeniería.',
-    accentColor: 'from-violet-600 to-indigo-600',
+    accentColor: 'from-[#0A1730] to-[#1D4ED8]',
     icon: Kanban,
     steps: [
       {
@@ -341,7 +342,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 09 · PLANNER',
     moduleTitle: 'Planificador de Proyectos, Sprints & Gantt',
     subtitle: 'Hoja de ruta estratégica, cronograma Gantt, retrospectivas y notas de versión.',
-    accentColor: 'from-purple-600 to-blue-600',
+    accentColor: 'from-[#0E7490] to-[#1E3A8A]',
     icon: Kanban,
     steps: [
       {
@@ -362,7 +363,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 10',
     moduleTitle: 'Calendario Corporativo de Actividades',
     subtitle: 'Agenda unificada de reuniones comerciales, llamadas de seguimiento y vencimientos.',
-    accentColor: 'from-sky-600 to-blue-600',
+    accentColor: 'from-[#0A1730] to-[#1E3A8A]',
     icon: Calendar,
     steps: [
       {
@@ -383,7 +384,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 10 · CITAS',
     moduleTitle: 'Gestión de Citas & Reservas',
     subtitle: 'Administración de citas programadas con clientes, estados de asistencia y asignaciones.',
-    accentColor: 'from-cyan-600 to-blue-600',
+    accentColor: 'from-[#1E3A8A] to-[#1D4ED8]',
     icon: Calendar,
     steps: [
       {
@@ -403,7 +404,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 11',
     moduleTitle: 'Helpdesk, Tickets de Soporte & SLA',
     subtitle: 'Centro de atención al cliente con control de tiempos de respuesta (SLA) y notas internas.',
-    accentColor: 'from-emerald-600 to-blue-600',
+    accentColor: 'from-emerald-600 to-[#0F2D6B]',
     icon: LifeBuoy,
     steps: [
       {
@@ -445,7 +446,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 13',
     moduleTitle: 'Flujos de Trabajo & Automatizaciones',
     subtitle: 'Motor de reglas Event-Driven para automatizar facturación, avisos y tareas comerciales.',
-    accentColor: 'from-purple-600 to-pink-600',
+    accentColor: 'from-[#0F2D6B] to-[#0E7490]',
     icon: Zap,
     steps: [
       {
@@ -466,7 +467,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 14',
     moduleTitle: 'Portal del Empleado, RRHH & Nóminas PDF',
     subtitle: 'Gestión de capital humano, directorio de plantilla, control de jornada y recibos de salario.',
-    accentColor: 'from-blue-600 to-indigo-700',
+    accentColor: 'from-[#1D4ED8] to-[#0A1730]',
     icon: Briefcase,
     steps: [
       {
@@ -487,7 +488,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 14 · MI TIEMPO',
     moduleTitle: 'Mi Tiempo & Registro Horario Legal (RDL 8/2019)',
     subtitle: 'Fichaje diario de jornada laboral, pausas, modalidad presencial/teletrabajo y bolsa de horas.',
-    accentColor: 'from-indigo-600 to-cyan-600',
+    accentColor: 'from-[#0F5C87] to-[#0A1730]',
     icon: Clock,
     steps: [
       {
@@ -508,7 +509,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 15',
     moduleTitle: 'Área Privada de Clientes (Self-Service)',
     subtitle: 'Portal externo para descarga de facturas PDF, apertura de tickets de soporte y portabilidad RGPD.',
-    accentColor: 'from-slate-800 to-blue-700',
+    accentColor: 'from-[#0A1730] to-[#1E40AF]',
     icon: ShieldCheck,
     steps: [
       {
@@ -529,7 +530,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 16',
     moduleTitle: 'Informes Ejecutivos PDF, Libros IVA & BI',
     subtitle: 'Analítica avanzada de ventas, exportación de Libros Oficiales AEAT (Mod. 303) y dossier PDF.',
-    accentColor: 'from-blue-700 to-indigo-800',
+    accentColor: 'from-[#1D4ED8] to-[#0A1730]',
     icon: BarChart3,
     steps: [
       {
@@ -550,7 +551,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 16 · ADMIN BI',
     moduleTitle: 'Telemetría de Ecosistema & Admin BI',
     subtitle: 'Monitorización global de infraestructura, crecimiento de facturación y auditoría de seguridad.',
-    accentColor: 'from-purple-700 to-indigo-700',
+    accentColor: 'from-[#1E40AF] to-[#0E7490]',
     icon: BarChart3,
     steps: [
       {
@@ -570,7 +571,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 17',
     moduleTitle: 'Conectores de Terceros, API & Webhooks',
     subtitle: 'Hub de integraciones con Odoo, WooCommerce, Shopify, Stripe, n8n, Zapier y UnoPIM.',
-    accentColor: 'from-violet-600 to-fuchsia-600',
+    accentColor: 'from-[#163570] to-[#0E7490]',
     icon: Plug,
     steps: [
       {
@@ -591,7 +592,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 17 · FAQ',
     moduleTitle: 'Centro de Ayuda & Preguntas Frecuentes',
     subtitle: 'Base de conocimiento interactiva sobre seguridad, facturación Veri*Factu, integraciones y diseño.',
-    accentColor: 'from-blue-600 to-cyan-600',
+    accentColor: 'from-[#0A1730] to-[#1E3A8A]',
     icon: HelpCircle,
     steps: [
       {
@@ -611,7 +612,7 @@ export const MODULE_TOURS: Record<string, ModuleTourConfig> = {
     moduleCode: 'MÓDULO 18',
     moduleTitle: 'Configuración, Branding & Estudio de Diseño PDF',
     subtitle: 'Personalización de marca, plantillas PDF con vista previa A4 en vivo, RBAC, SMTP y 2FA.',
-    accentColor: 'from-slate-800 to-indigo-700',
+    accentColor: 'from-[#0A1730] to-[#0F5C87]',
     icon: Settings,
     steps: [
       {
@@ -779,172 +780,176 @@ export const ModuleOnboardingModal: React.FC<ModuleOnboardingModalProps> = ({ cu
         </div>
       )}
 
-      {/* Strictly Centered First-Visit Module Onboarding Modal (Rule #3 — Linear / Emil Kowalski Design) */}
-      <AnimatePresence>
-        {isOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="module-onboarding-title"
-            data-testid="module-onboarding-modal"
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 m-auto bg-slate-950/40 backdrop-blur-xs overflow-y-auto"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-              className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden m-auto flex flex-col"
-            >
-              {/* Clean Minimalist Header */}
-              <div className="p-6 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex items-start gap-3.5">
-                    <div className="w-11 h-11 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 flex items-center justify-center shrink-0 shadow-2xs text-slate-900 dark:text-white">
-                      <Icon className="w-5 h-5" />
+      {/* Strictly Centered First-Visit Module Onboarding Modal (Rule #3) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {isOpen && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="module-onboarding-title"
+                data-testid="module-onboarding-modal"
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 m-auto bg-[#0A1730]/45 backdrop-blur-xs overflow-y-auto"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="glass-modal rounded-2xl w-full max-w-xl overflow-hidden m-auto flex flex-col"
+                >
+                  {/* Clean Minimalist Header */}
+                  <div className="p-6 border-b border-[var(--glass-divider)] bg-[#0F2D6B]/[0.03] dark:bg-white/5">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="flex items-start gap-3.5">
+                        <div className="w-11 h-11 rounded-xl brand-gradient text-white flex items-center justify-center shrink-0 shadow-brand">
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#1E3A8A]/12 text-[#0F2D6B] dark:bg-[#3B82F6]/20 dark:text-[#93C5FD]">
+                              {tourConfig.moduleCode} · GUÍA INTERACTIVA
+                            </span>
+                          </div>
+                          <h2
+                            id="module-onboarding-title"
+                            data-testid="module-onboarding-title"
+                            className="font-display text-lg font-bold tracking-tight text-[#0A1730] dark:text-[#F8FAFC] mt-1.5"
+                          >
+                            {tourConfig.moduleTitle}
+                          </h2>
+                          <p className="text-xs text-[#475569] dark:text-[#94A3B8] mt-0.5 leading-relaxed">
+                            {tourConfig.subtitle}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        aria-label="Cerrar guía del módulo"
+                        data-testid="module-onboarding-close-btn"
+                        onClick={handleCloseAndComplete}
+                        className="p-1.5 rounded-xl text-[#475569] hover:text-[#0A1730] dark:text-[#94A3B8] dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                          {tourConfig.moduleCode} · GUÍA INTERACTIVA
+
+                    {/* Step Progress Pills */}
+                    {tourConfig.steps.length > 1 && (
+                      <div className="flex items-center gap-1.5 mt-4 pt-3 border-t border-[var(--glass-divider)]">
+                        {tourConfig.steps.map((_, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            aria-label={`Ir al paso ${idx + 1}`}
+                            data-testid={`module-onboarding-step-pill-${idx}`}
+                            onClick={() => setStepIndex(idx)}
+                            className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                              idx === stepIndex
+                                ? 'w-7 bg-[#1E3A8A] dark:bg-[#60A5FA]'
+                                : 'w-2.5 bg-[#64748B]/35 dark:bg-white/20 hover:bg-[#64748B]/60'
+                            }`}
+                          />
+                        ))}
+                        <span className="ml-auto text-[11px] font-mono font-medium text-[#475569] dark:text-[#94A3B8]">
+                          Paso {stepIndex + 1} de {tourConfig.steps.length}
                         </span>
                       </div>
-                      <h2
-                        id="module-onboarding-title"
-                        data-testid="module-onboarding-title"
-                        className="text-lg font-bold tracking-tight text-slate-900 dark:text-white mt-1.5"
+                    )}
+                  </div>
+
+                  {/* Step Body */}
+                  <div className="p-6 space-y-4">
+                    <div>
+                      <h3
+                        data-testid="module-onboarding-step-title"
+                        className="text-sm font-semibold text-[#0A1730] dark:text-[#F8FAFC]"
                       >
-                        {tourConfig.moduleTitle}
-                      </h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                        {tourConfig.subtitle}
+                        {currentStep.title}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-[#334155] dark:text-[#CBD5E1] mt-1 leading-relaxed">
+                        {currentStep.description}
                       </p>
                     </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    aria-label="Cerrar guía del módulo"
-                    data-testid="module-onboarding-close-btn"
-                    onClick={handleCloseAndComplete}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Step Progress Pills */}
-                {tourConfig.steps.length > 1 && (
-                  <div className="flex items-center gap-1.5 mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800/60">
-                    {tourConfig.steps.map((_, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        aria-label={`Ir al paso ${idx + 1}`}
-                        data-testid={`module-onboarding-step-pill-${idx}`}
-                        onClick={() => setStepIndex(idx)}
-                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                          idx === stepIndex
-                            ? 'w-7 bg-slate-900 dark:bg-white'
-                            : 'w-2.5 bg-slate-300 dark:bg-slate-700 hover:bg-slate-400'
-                        }`}
-                      />
-                    ))}
-                    <span className="ml-auto text-[11px] font-mono font-medium text-slate-500 dark:text-slate-400">
-                      Paso {stepIndex + 1} de {tourConfig.steps.length}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Step Body */}
-              <div className="p-6 space-y-4">
-                <div>
-                  <h3
-                    data-testid="module-onboarding-step-title"
-                    className="text-sm font-semibold text-slate-900 dark:text-white"
-                  >
-                    {currentStep.title}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-                    {currentStep.description}
-                  </p>
-                </div>
-
-                {/* Key Capabilities Checklist */}
-                <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 space-y-2">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 block">
-                    Puntos clave de este módulo
-                  </span>
-                  {currentStep.highlights.map((item, idx) => (
-                    <div key={idx} className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-200">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                      <span>{item}</span>
+                    {/* Key Capabilities Checklist */}
+                    <div className="glass-soft rounded-xl p-4 space-y-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[#475569] dark:text-[#94A3B8] block">
+                        Puntos clave de este módulo
+                      </span>
+                      {currentStep.highlights.map((item, idx) => (
+                        <div key={idx} className="flex items-start gap-2.5 text-xs text-[#0A1730] dark:text-[#F8FAFC]">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                          <span>{item}</span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
 
-                {/* Pro Tip Box (Neutral Crisp Surface, Never Monochromatic AI Box) */}
-                <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 shadow-2xs">
-                  <Lightbulb className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-semibold text-slate-900 dark:text-white">Consejo: </span>
-                    <span>{currentStep.proTip}</span>
+                    {/* Pro Tip Box */}
+                    <div className="flex items-start gap-2.5 p-3.5 rounded-xl glass-soft text-xs text-[#334155] dark:text-[#CBD5E1]">
+                      <Lightbulb className="w-4 h-4 text-[#1E3A8A] dark:text-[#60A5FA] shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-semibold text-[#0A1730] dark:text-[#F8FAFC]">Consejo: </span>
+                        <span>{currentStep.proTip}</span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
 
-              {/* Modal Footer */}
-              <div className="px-6 py-4 bg-slate-50/80 dark:bg-slate-900/80 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  data-testid="module-onboarding-skip-btn"
-                  onClick={handleCloseAndComplete}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors cursor-pointer"
-                >
-                  Omitir guía
-                </button>
-
-                <div className="flex items-center gap-2">
-                  {stepIndex > 0 && (
+                  {/* Modal Footer */}
+                  <div className="px-6 py-4 bg-[#0F2D6B]/[0.03] dark:bg-white/5 border-t border-[var(--glass-divider)] flex items-center justify-between gap-3">
                     <button
                       type="button"
-                      data-testid="module-onboarding-prev-btn"
-                      onClick={() => setStepIndex((prev) => prev - 1)}
-                      className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer shadow-2xs"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Anterior</span>
-                    </button>
-                  )}
-
-                  {!isLastStep ? (
-                    <button
-                      type="button"
-                      data-testid="module-onboarding-next-btn"
-                      onClick={() => setStepIndex((prev) => prev + 1)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 shadow-xs transition-colors cursor-pointer"
-                    >
-                      <span>Siguiente</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      data-testid="module-onboarding-complete-btn"
+                      data-testid="module-onboarding-skip-btn"
                       onClick={handleCloseAndComplete}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors cursor-pointer"
+                      className="text-xs font-medium text-[#475569] hover:text-[#0A1730] dark:text-[#94A3B8] dark:hover:text-white transition-colors cursor-pointer"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>¡Entendido, empezar!</span>
+                      Omitir guía
                     </button>
-                  )}
-                </div>
+
+                    <div className="flex items-center gap-2">
+                      {stepIndex > 0 && (
+                        <button
+                          type="button"
+                          data-testid="module-onboarding-prev-btn"
+                          onClick={() => setStepIndex((prev) => prev - 1)}
+                          className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl text-xs font-medium glass-soft text-[#0A1730] dark:text-[#F8FAFC] hover:bg-white/90 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>Anterior</span>
+                        </button>
+                      )}
+
+                      {!isLastStep ? (
+                        <button
+                          type="button"
+                          data-testid="module-onboarding-next-btn"
+                          onClick={() => setStepIndex((prev) => prev + 1)}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold brand-solid-gradient text-white shadow-brand transition-all cursor-pointer"
+                        >
+                          <span>Siguiente</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="module-onboarding-complete-btn"
+                          onClick={handleCloseAndComplete}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold brand-solid-gradient text-white shadow-brand transition-all cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>¡Entendido, empezar!</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </motion.div>
               </div>
-            </motion.div>
-          </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </>
   );
 };

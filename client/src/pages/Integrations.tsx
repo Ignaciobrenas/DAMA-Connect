@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Search,
   Sliders,
+  Webhook,
   Workflow,
   X,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ import {
 import { PlatformExplorerModal } from '../components/integrations/PlatformExplorerModal';
 import { ConnectionsWorkspace } from '../components/sync/connections/ConnectionsWorkspace';
 import { DefinitionsWorkspace } from '../components/sync/definitions/DefinitionsWorkspace';
+import { OrchestratorWebhooksWorkspace } from '../components/sync/orchestrator/OrchestratorWebhooksWorkspace';
 import { SyncTasksWorkspace } from '../components/sync/tasks/SyncTasksWorkspace';
 
 const CATEGORIES = [
@@ -58,7 +60,7 @@ export const Integrations: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
   const [activeWorkspace, setActiveWorkspace] = useState<
-    'connectors' | 'connections' | 'definitions' | 'sync-tasks'
+    'connectors' | 'connections' | 'definitions' | 'sync-tasks' | 'orchestrator'
   >('connectors');
   const [integrations, setIntegrations] = useState<IntegrationsResponseData | null>(null);
   const [endpoints, setEndpoints] = useState<IntegrationsEndpoints | null>(null);
@@ -378,7 +380,7 @@ export const Integrations: React.FC = () => {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Header Banner */}
-      <div className="bg-slate-900 dark:bg-slate-950 border border-slate-800 text-white rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden">
+      <div className="bg-[#0B1D46] dark:bg-[#050C1D] border border-blue-900/50 dark:border-blue-800/40 text-white rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden">
         <div className="absolute -right-10 -top-10 w-60 h-60 bg-white/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute right-40 -bottom-10 w-44 h-44 bg-emerald-400/10 rounded-full blur-2xl pointer-events-none" />
 
@@ -419,7 +421,7 @@ export const Integrations: React.FC = () => {
               className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-sm font-extrabold transition-all flex items-center justify-center gap-2 active:scale-95 shadow-lg border border-emerald-400/40 disabled:opacity-50"
             >
               {isTestingAll ? (
-                <ThinkingOrb state="connecting" size={20} {...({ dark: true } as any)} />
+                <ThinkingOrb state="connecting" size={20} theme="dark" />
               ) : (
                 <Radio className="w-4 h-4 text-emerald-100 animate-pulse" />
               )}
@@ -484,12 +486,13 @@ export const Integrations: React.FC = () => {
       <MassDiagnosticBanner summary={massTestSummary} onClose={() => setMassTestSummary(null)} />
 
       {/* Top-Level Sync Hub Workspace Switcher */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-xs flex flex-wrap items-center gap-1.5">
+      <div className="glass-card rounded-2xl p-2 flex flex-wrap items-center gap-1.5">
         {[
           { id: 'connectors', label: 'Conectores & Plataformas', icon: Plug },
           { id: 'connections', label: 'Conexiones & Entornos', icon: Layers },
           { id: 'definitions', label: 'Definiciones', icon: Workflow },
           { id: 'sync-tasks', label: 'Tareas de Sincronización', icon: CalendarClock },
+          { id: 'orchestrator', label: 'Orquestador n8n & Webhooks', icon: Webhook },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeWorkspace === tab.id;
@@ -503,8 +506,8 @@ export const Integrations: React.FC = () => {
               }}
               className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all active:scale-[0.98] ${
                 active
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-[#0F2D6B] text-white shadow-sm'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-800/70'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -517,6 +520,7 @@ export const Integrations: React.FC = () => {
       {activeWorkspace === 'connections' && <ConnectionsWorkspace isAdmin={isAdmin} />}
       {activeWorkspace === 'definitions' && <DefinitionsWorkspace isAdmin={isAdmin} />}
       {activeWorkspace === 'sync-tasks' && <SyncTasksWorkspace isAdmin={isAdmin} />}
+      {activeWorkspace === 'orchestrator' && <OrchestratorWebhooksWorkspace isAdmin={isAdmin} />}
 
       {activeWorkspace === 'connectors' && (
       <>

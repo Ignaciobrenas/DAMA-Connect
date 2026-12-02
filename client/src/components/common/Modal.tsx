@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { clsx } from 'clsx';
 
@@ -70,12 +71,12 @@ export const Modal: React.FC<ModalProps> = ({
     full: 'max-w-5xl w-full',
   };
 
-  return (
+  const modalMarkup = (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 m-auto overflow-y-auto">
       {/* Backdrop with smooth blur */}
       <div
         onClick={closeOnBackdrop ? onClose : undefined}
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
+        className="fixed inset-0 bg-[#1c1512]/45 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
         aria-hidden="true"
       />
 
@@ -85,27 +86,27 @@ export const Modal: React.FC<ModalProps> = ({
         role="dialog"
         aria-modal="true"
         className={clsx(
-          'relative z-10 w-full m-auto bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-gray-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200',
+          'relative z-10 w-full m-auto glass-modal rounded-3xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200',
           sizeClasses[size]
         )}
       >
         {/* Header */}
         {(title || Icon) && (
-          <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-slate-800 shrink-0">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--glass-divider)] shrink-0">
             <div className="flex items-center space-x-3 truncate">
               {Icon && (
-                <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-[#1E3A8A]/12 dark:bg-[#3B82F6]/20 border border-[#1E3A8A]/25 dark:border-[#60A5FA]/30 text-[#0F2D6B] dark:text-[#93C5FD] flex items-center justify-center shrink-0">
                   <Icon className="w-5 h-5" />
                 </div>
               )}
               <div className="truncate">
                 {title && (
-                  <h3 className="text-sm font-bold text-gray-900 dark:text-white truncate">
+                  <h3 className="font-display text-sm font-bold text-[#0A1730] dark:text-[#F8FAFC] truncate">
                     {title}
                   </h3>
                 )}
                 {subtitle && (
-                  <p className="text-[11px] text-gray-500 dark:text-slate-400 truncate">
+                  <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
                     {subtitle}
                   </p>
                 )}
@@ -114,7 +115,7 @@ export const Modal: React.FC<ModalProps> = ({
 
             <button
               onClick={onClose}
-              className="p-1.5 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
+              className="p-1.5 rounded-xl text-[#475569] hover:text-[#0A1730] dark:text-[#94A3B8] dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition-colors"
               aria-label={closeLabel}
             >
               <X className="w-4 h-4" />
@@ -123,19 +124,21 @@ export const Modal: React.FC<ModalProps> = ({
         )}
 
         {/* Content Body */}
-        <div className="flex-1 px-6 py-4 overflow-y-auto space-y-4 text-xs text-gray-600 dark:text-slate-300">
+        <div className="flex-1 px-6 py-4 overflow-y-auto space-y-4 text-xs text-[#334155] dark:text-[#CBD5E1]">
           {children}
         </div>
 
         {/* Footer */}
         {footer && (
-          <div className="px-6 py-3.5 bg-gray-50/70 dark:bg-slate-950/50 border-t border-gray-100 dark:border-slate-800 flex items-center justify-end space-x-2 shrink-0">
+          <div className="px-6 py-3.5 bg-[#0F2D6B]/[0.03] dark:bg-white/5 border-t border-[var(--glass-divider)] flex items-center justify-end space-x-2 shrink-0">
             {footer}
           </div>
         )}
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalMarkup, document.body) : modalMarkup;
 };
 
 export const ConfirmDialog: React.FC<{

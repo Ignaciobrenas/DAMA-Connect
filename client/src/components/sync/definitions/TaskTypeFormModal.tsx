@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, Workflow, X } from 'lucide-react';
 import {
+  OrchestratorWorkflowDto,
   SyncChannelTypeDto,
   SyncTaskCategoryDto,
   SyncTaskParameterDto,
@@ -55,10 +56,15 @@ export const TaskTypeFormModal: React.FC<TaskTypeFormModalProps> = ({
   const [dataEntityType, setDataEntityType] = useState('products');
   const [operationType, setOperationType] = useState('incremental');
   const [direction, setDirection] = useState<'import' | 'export' | 'bidirectional'>('bidirectional');
-  const [workflowMode, setWorkflowMode] = useState<'connector' | 'webhook'>('connector');
+  const [workflowMode, setWorkflowMode] = useState<'connector' | 'webhook' | 'orchestrator'>('connector');
   const [connectorKey, setConnectorKey] = useState('');
   const [operationName, setOperationName] = useState('');
   const [webhookUrl, setWebhookUrl] = useState('');
+  const [orchestratorWorkflowId, setOrchestratorWorkflowId] = useState('');
+  const [inlineWorkflowName, setInlineWorkflowName] = useState('');
+  const [inlineEditorUrl, setInlineEditorUrl] = useState('');
+  const [inlineAuthToken, setInlineAuthToken] = useState('');
+  const [availableWorkflows, setAvailableWorkflows] = useState<OrchestratorWorkflowDto[]>([]);
   const [supportedChannelTypeIds, setSupportedChannelTypeIds] = useState<string[]>([]);
   const [parameters, setParameters] = useState<SyncTaskParameterDto[]>([]);
   const [saving, setSaving] = useState(false);
@@ -67,6 +73,7 @@ export const TaskTypeFormModal: React.FC<TaskTypeFormModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
+    syncHubService.listOrchestratorWorkflows().then(setAvailableWorkflows).catch(() => {});
     if (editingTaskType) {
       setName(editingTaskType.name);
       setDescription(editingTaskType.description || '');
@@ -74,10 +81,21 @@ export const TaskTypeFormModal: React.FC<TaskTypeFormModalProps> = ({
       setDataEntityType(editingTaskType.dataEntityType);
       setOperationType(editingTaskType.operationType);
       setDirection(editingTaskType.direction);
-      setWorkflowMode(editingTaskType.workflowConfig?.mode || 'connector');
+      const inferredMode = editingTaskType.orchestratorWorkflowId
+        ? 'orchestrator'
+        : editingTaskType.workflowConfig?.mode || 'connector';
+      setWorkflowMode(inferredMode);
       setConnectorKey(editingTaskType.workflowConfig?.connectorKey || '');
       setOperationName(editingTaskType.workflowConfig?.operation || '');
-      setWebhookUrl(editingTaskType.workflowConfig?.webhookUrl || '');
+      setWebhookUrl(
+        editingTaskType.orchestratorWorkflow?.webhookUrl ||
+          editingTaskType.workflowConfig?.webhookUrl ||
+          ''
+      );
+      setOrchestratorWorkflowId(editingTaskType.orchestratorWorkflowId || '');
+      setInlineWorkflowName(editingTaskType.orchestratorWorkflow?.name || '');
+      setInlineEditorUrl(editingTaskType.orchestratorWorkflow?.url || '');
+      setInlineAuthToken(editingTaskType.orchestratorWorkflow?.hasAuthToken ? '***' : '');
       setSupportedChannelTypeIds(editingTaskType.supportedChannelTypeIds || []);
       setParameters(editingTaskType.parameters || []);
     } else {
@@ -91,6 +109,10 @@ export const TaskTypeFormModal: React.FC<TaskTypeFormModalProps> = ({
       setConnectorKey('');
       setOperationName('');
       setWebhookUrl('');
+      setOrchestratorWorkflowId('');
+      setInlineWorkflowName('');
+      setInlineEditorUrl('');
+      setInlineAuthToken('');
       setSupportedChannelTypeIds([]);
       setParameters([]);
     }
@@ -132,7 +154,7 @@ export const TaskTypeFormModal: React.FC<TaskTypeFormModalProps> = ({
     setError(null);
 
     try {
-      const payload = {
+      const payload: Record<string, any> = {
         name,
         description,
         categoryId,
@@ -140,14 +162,32 @@ export const TaskTypeFormModal: React.FC<TaskTypeFormModalProps> = ({
         operationType,
         direction,
         supportedChannelTypeIds,
-        workflowConfig:
-          workflowMode === 'webhook'
-            ? { mode: 'webhook', webhookUrl }
-            : {
-                mode: 'connector',
-                connectorKey: connectorKey || undefined,
-                operation: operationName || undefined,
+        orchestratorWorkflowId:
+          workflowMode === 'orchestrator' ? orchestratorWorkflowId || null : null,
+        ...(workflowMode === 'orchestrator' && !orchestratorWorkflowId && webhookUrl.trim()
+          ? {
+              workflow: {
+                name: inlineWorkflowName.trim() || `${name.trim()} (n8n)`,
+                url: inlineEditorUrl.trim() || webhookUrl.trim(),
+                webhookUrl: webhookUrl.trim(),
+                authToken: inlineAuthToken || undefined,
               },
+            }
+          : {}),
+        workflowConfig:
+          workflowMode === 'orchestrator'
+            ? {
+                mode: 'orchestrator',
+                orchestratorWorkflowId: orchestratorWorkflowId || undefined,
+                webhookUrl: webhookUrl || undefined,
+              }
+            : workflowMode === 'webhook'
+              ? { mode: 'webhook', webhookUrl }
+              : {
+                  mode: 'connector',
+                  connectorKey: connectorKey || undefined,
+                  operation: operationName || undefined,
+                },
         parameters: parameters.filter((p) => p.name.trim() && p.key.trim()),
       };
 
@@ -285,7 +325,8 @@ export const TaskTypeFormModal: React.FC<TaskTypeFormModalProps> = ({
                   className="w-full px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
                 >
                   <option value="connector">Conector Modular DAMA</option>
-                  <option value="webhook">Orquestador Webhook Externo</option>
+                  <option value="orchestrator">Orquestador n8n (Stoam Flow)</option>
+                  <option value="webhook">Webhook Directo</option>
                 </select>
               </div>
 
@@ -319,6 +360,83 @@ export const TaskTypeFormModal: React.FC<TaskTypeFormModalProps> = ({
                     />
                   </div>
                 </>
+              ) : workflowMode === 'orchestrator' ? (
+                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Workflow n8n Registrado (o crear inline abajo)
+                    </label>
+                    <select
+                      value={orchestratorWorkflowId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setOrchestratorWorkflowId(val);
+                        const match = availableWorkflows.find((w) => w.id === val);
+                        if (match) setWebhookUrl(match.webhookUrl || '');
+                      }}
+                      className="w-full px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                    >
+                      <option value="">Crear nuevo workflow n8n inline...</option>
+                      {availableWorkflows.map((wf) => (
+                        <option key={wf.id} value={wf.id}>
+                          {wf.name} ({wf.webhookUrl || wf.url})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {!orchestratorWorkflowId && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Nombre Workflow n8n
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Ej: Sync Orders n8n"
+                          value={inlineWorkflowName}
+                          onChange={(e) => setInlineWorkflowName(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          n8n Webhook URL (Trigger POST)
+                        </label>
+                        <input
+                          required
+                          type="url"
+                          placeholder="https://n8n.miempresa.com/webhook/orders"
+                          value={webhookUrl}
+                          onChange={(e) => setWebhookUrl(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl text-sm font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Editor URL (Opcional)
+                        </label>
+                        <input
+                          type="url"
+                          placeholder="https://n8n.miempresa.com/workflow/12"
+                          value={inlineEditorUrl}
+                          onChange={(e) => setInlineEditorUrl(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl text-sm font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Bearer Auth Token (Opcional)
+                        </label>
+                        <input
+                          type="password"
+                          value={inlineAuthToken}
+                          onChange={(e) => setInlineAuthToken(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl text-sm font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
               ) : (
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">

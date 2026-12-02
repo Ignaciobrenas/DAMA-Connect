@@ -39,7 +39,8 @@ import {
 import Grainient from '../components/auth/Grainient';
 import InteractiveParticles from '../components/auth/InteractiveParticles';
 
-const LOGIN_GRAINIENT_COLORS = ['#0B1118', '#0A2540', '#0A6E87', '#36A2BC', '#F6C453'];
+const LOGIN_GRAINIENT_LIGHT = ['#e7eef6', '#dbeafe', '#bfdbfe', '#1e3a8a', '#93c5fd'];
+const LOGIN_GRAINIENT_DARK = ['#050b16', '#0a1730', '#122659', '#1e3a8a', '#2563eb'];
 
 interface LoginProps {
   onNavigatePrivacy?: () => void;
@@ -302,29 +303,29 @@ export const Login: React.FC<LoginProps> = ({ onNavigatePrivacy, onNavigatePorta
 
 
   return (
-    <div className="min-h-screen relative overflow-hidden flex flex-col items-center justify-center p-4 sm:p-6 bg-slate-100 dark:bg-[#0B1118] transition-colors duration-300">
+    <div className="min-h-screen relative overflow-hidden flex flex-col items-center justify-center p-4 sm:p-6 bg-[#e7eef6] dark:bg-[#050b16] transition-colors duration-300">
 
       {/* Interactive Grainient WebGL Shader + Interactive Particles Background */}
       <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
         <Grainient
-          colors={LOGIN_GRAINIENT_COLORS}
+          colors={theme === 'dark' ? LOGIN_GRAINIENT_DARK : LOGIN_GRAINIENT_LIGHT}
           angle={55}
           flow={0.8}
           silk={0.35}
-          grainAmount={0.08}
+          grainAmount={0.06}
           interactive
           clickSwirl
           lightMode={theme !== 'dark'}
         />
         <InteractiveParticles lightMode={theme !== 'dark'} density={72} />
         <div
-          className="absolute inset-0 bg-slate-100/20 dark:bg-slate-950/15 transition-colors duration-300"
+          className="absolute inset-0 bg-[#e7eef6]/30 dark:bg-[#050b16]/40 transition-colors duration-300"
           aria-hidden="true"
         />
       </div>
 
       {/* Auth Card Container */}
-      <div className="w-full max-w-md bg-white/88 dark:bg-slate-900/82 backdrop-blur-2xl rounded-[2rem] shadow-2xl shadow-slate-950/25 dark:shadow-black/50 border border-slate-200/80 dark:border-slate-700/60 p-6 sm:p-8 relative z-10 transition-all duration-300">
+      <div className="w-full max-w-md glass-modal rounded-3xl p-6 sm:p-8 relative z-10 transition-all duration-300">
         
         {/* Top Controls: Language & Dark/Light Mode */}
         <div className="flex items-center justify-between pb-4 mb-4 border-b border-gray-100 dark:border-slate-800/80">
@@ -376,9 +377,9 @@ export const Login: React.FC<LoginProps> = ({ onNavigatePrivacy, onNavigatePorta
         <div className="text-center mb-6">
           <div className="flex items-center justify-center mb-4">
             <img
-              src={getLogo('full')}
-              alt={branding.companyName || 'DAMA'}
-              className="h-8 sm:h-9 w-auto max-w-[200px] object-contain transition-all duration-200"
+              src={theme === 'dark' ? '/assets/logos/dama-logo-white.png' : '/assets/logos/dama-logo-color.png'}
+              alt="DAMA"
+              className="h-9 sm:h-10 w-auto max-w-[200px] object-contain transition-all duration-200"
             />
           </div>
 

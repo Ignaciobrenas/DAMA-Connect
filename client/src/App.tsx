@@ -9,12 +9,12 @@ import { ConfirmProvider } from './context/ConfirmContext';
 import { ModulesProvider, useModules } from './context/ModulesContext';
 import { AppearanceProvider } from './context/AppearanceContext';
 import { wsClient } from './services/websocket';
+import { AuroraBackdrop } from './components/layout/AuroraBackdrop';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { CommandMenu } from './components/layout/CommandMenu';
 import { LoadingScreen } from './components/common/Loading';
-import { FloatingCaptureWidget } from './components/common/FloatingCaptureWidget';
 import { ModuleOnboardingModal } from './components/common/ModuleOnboardingModal';
 
 import { PermissionGate, AccessDenied, ModuleDisabled } from './components/common/PermissionGate';
@@ -86,7 +86,8 @@ const normalizeRoute = (pathname: string): string => {
 };
 
 const AppContent: React.FC = () => {
-  const { user, isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading, updatePreferences } = useAuth();
+  const isCollapsed = Boolean(user?.preferences?.sidebarCollapsed);
   const { branding } = useBranding();
   const { t } = useLanguage();
   const { isModuleEnabled } = useModules();
@@ -144,28 +145,64 @@ const AppContent: React.FC = () => {
     return <LoadingScreen title={branding.companyName} message={t('loadingWorkspace')} />;
   }
 
-  // Allow public access to Privacy Policy, Client Portal & Public Quote Signature
+  // Public Quote Sign remains accessible without login
   if (currentRoute.startsWith('/quote/sign/')) {
     return <PublicQuoteSign />;
   }
 
-  if (currentRoute === '/privacy') {
-    return <PrivacyPolicy onBack={() => navigateTo(isAuthenticated ? '/' : '/')} />;
-  }
-
-  if (currentRoute === '/portal') {
-    return isModuleEnabled('clientPortal') ? (
-      <div className="p-3 sm:p-6 max-w-4xl mx-auto">
-        <ModuleOnboardingModal currentRoute={currentRoute} />
-        <ClientPortal />
-      </div>
-    ) : (
-      <ModuleDisabled moduleKey="clientPortal" onGoBack={() => navigateTo('/')} />
-    );
-  }
-
-  // Mandatory authentication guard for all protected workspace routes
+  // Public Standalone Views ONLY when NOT authenticated
   if (!isAuthenticated) {
+    if (currentRoute === '/privacy') {
+      return (
+        <div className="min-h-screen relative p-3 sm:p-6">
+          <AuroraBackdrop />
+          <div className="max-w-5xl mx-auto mb-2 flex items-center justify-between">
+            <button type="button" onClick={() => navigateTo('/')} className="cursor-pointer">
+              <img src="/assets/logos/dama-logo-color.png" alt="DAMA" className="h-8 w-auto object-contain dark:hidden" />
+              <img src="/assets/logos/dama-logo-white.png" alt="DAMA" className="h-8 w-auto object-contain hidden dark:block" />
+            </button>
+          </div>
+          <PrivacyPolicy onBack={() => navigateTo('/')} />
+        </div>
+      );
+    }
+
+    if (currentRoute === '/portal') {
+      return isModuleEnabled('clientPortal') ? (
+        <div className="min-h-screen relative p-3 sm:p-6">
+          <AuroraBackdrop />
+          <div className="max-w-5xl mx-auto mb-4 flex items-center justify-between">
+            <button type="button" onClick={() => navigateTo('/')} className="cursor-pointer">
+              <img src="/assets/logos/dama-logo-color.png" alt="DAMA" className="h-8 w-auto object-contain dark:hidden" />
+              <img src="/assets/logos/dama-logo-white.png" alt="DAMA" className="h-8 w-auto object-contain hidden dark:block" />
+            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigateTo('/privacy')}
+                className="px-3 py-1.5 rounded-xl glass-soft text-xs font-semibold text-[#0A1730] dark:text-[#F8FAFC] cursor-pointer"
+              >
+                Privacidad & RGPD
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('/')}
+                className="px-3.5 py-1.5 rounded-xl brand-solid-gradient text-white text-xs font-semibold shadow-brand cursor-pointer"
+              >
+                Iniciar Sesión
+              </button>
+            </div>
+          </div>
+          <div className="max-w-5xl mx-auto">
+            <ModuleOnboardingModal currentRoute={currentRoute} />
+            <ClientPortal onNavigatePrivacy={() => navigateTo('/privacy')} />
+          </div>
+        </div>
+      ) : (
+        <ModuleDisabled moduleKey="clientPortal" onGoBack={() => navigateTo('/')} />
+      );
+    }
+
     if (currentRoute === '/onboarding') {
       return <Onboarding onComplete={() => navigateTo('/')} />;
     }
@@ -304,6 +341,14 @@ const AppContent: React.FC = () => {
             {isModuleEnabled('logistics') ? <Logistics /> : <ModuleDisabled moduleKey="logistics" onGoBack={() => navigateTo('/')} />}
           </PermissionGate>
         );
+      case '/portal':
+        return isModuleEnabled('clientPortal') ? (
+          <ClientPortal onNavigatePrivacy={() => navigateTo('/privacy')} />
+        ) : (
+          <ModuleDisabled moduleKey="clientPortal" onGoBack={() => navigateTo('/')} />
+        );
+      case '/privacy':
+        return <PrivacyPolicy onBack={() => navigateTo('/')} />;
       case '/admin-bi':
         return (
           <PermissionGate resource="reports" action="read" fallback={<AccessDenied resource="reports" onGoBack={() => navigateTo('/')} />}>
@@ -315,11 +360,12 @@ const AppContent: React.FC = () => {
     }
   };
 
-  const isCollapsed = Boolean(user?.preferences?.sidebarCollapsed);
-
   return (
-    <div className="min-h-screen bg-slate-100/90 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex overflow-x-hidden max-w-full">
-      {/* Sidebar */}
+    <div className="min-h-screen relative text-[#0A1730] dark:text-[#F8FAFC] flex overflow-x-hidden max-w-full">
+      {/* Dark-Blue Mist (Light) / Midnight Navy (Dark) Fixed Viewport Backdrop */}
+      <AuroraBackdrop />
+
+      {/* Full Collapsible Glass Sidebar (Always unboxed DAMA logo) */}
       <Sidebar
         currentRoute={currentRoute}
         onNavigate={navigateTo}
@@ -328,11 +374,17 @@ const AppContent: React.FC = () => {
       />
 
       {/* Main Content Area */}
-      <div className={`flex-1 flex flex-col min-w-0 max-w-full transition-all duration-200 pb-16 md:pb-0 overflow-x-hidden ${isCollapsed ? 'md:pl-16' : 'md:pl-60'}`}>
+      <div
+        className={`flex-1 flex flex-col min-w-0 max-w-full transition-all duration-200 pb-16 md:pb-0 overflow-x-hidden ${
+          isCollapsed ? 'md:pl-[72px]' : 'md:pl-64'
+        }`}
+      >
         <Navbar
           currentRoute={currentRoute}
           onOpenSearch={() => setIsSearchOpen(true)}
           onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
+          isSidebarCollapsed={isCollapsed}
+          onToggleDesktopSidebar={() => updatePreferences({ sidebarCollapsed: !isCollapsed })}
           onNavigate={navigateTo}
         />
 
@@ -352,33 +404,41 @@ const AppContent: React.FC = () => {
           </AnimatePresence>
         </main>
 
-        {/* Global Footer with Running Version, FAQ, Integrations and RGPD Privacy Links */}
-        <footer className="py-4 px-6 border-t border-gray-200 dark:border-slate-800/80 text-center text-xs text-gray-400 dark:text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-3">
+        {/* Global Glass Footer with Running Version, FAQ, Integrations and RGPD Privacy Links */}
+        <footer className="py-4 px-6 border-t border-[var(--glass-divider)] text-center text-xs text-[#475569] dark:text-[#94A3B8] flex flex-col sm:flex-row items-center justify-between gap-3 bg-white/40 dark:bg-[#081124]/45 backdrop-blur-md">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
             <span>&copy; {new Date().getFullYear()} {branding.companyName}. {t('allRightsReserved')}</span>
-            <span className="text-gray-300 dark:text-slate-700 hidden sm:inline">|</span>
-            <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-gray-100 dark:bg-slate-800/80 text-gray-600 dark:text-slate-300 font-semibold border border-gray-200 dark:border-slate-700">
+            <span className="opacity-40 hidden sm:inline">|</span>
+            <span className="font-mono tabular-nums text-[11px] px-2.5 py-0.5 rounded-full bg-white/75 dark:bg-white/10 text-[#0A1730] dark:text-[#F8FAFC] font-semibold border border-[#0F2D6B]/15 dark:border-white/15">
               {t('runningVersion')}: v1.6.0-enterprise
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4">
             <button
               onClick={() => navigateTo('/faq')}
-              className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors font-medium"
+              className="hover:text-[#1E3A8A] dark:hover:text-[#60A5FA] transition-colors font-medium"
             >
               {t('faq')}
             </button>
             <button
               onClick={() => navigateTo('/integrations')}
-              className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+              className="hover:text-[#1E3A8A] dark:hover:text-[#60A5FA] transition-colors"
             >
               {t('thirdPartyIntegrations')}
             </button>
             <button
+              type="button"
               onClick={() => navigateTo('/privacy')}
-              className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors underline font-medium"
+              className="hover:text-[#1E3A8A] dark:hover:text-[#60A5FA] transition-colors underline font-medium cursor-pointer"
             >
               {t('privacyAndGdpr')}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('dama:open-cookie-banner'))}
+              className="hover:text-[#1E3A8A] dark:hover:text-[#60A5FA] transition-colors font-medium cursor-pointer"
+            >
+              Cookies RGPD
             </button>
           </div>
         </footer>
@@ -397,9 +457,6 @@ const AppContent: React.FC = () => {
         onClose={() => setIsSearchOpen(false)}
         onNavigate={navigateTo}
       />
-
-      {/* Floating Lead & WhatsApp Live Capture Widget */}
-      <FloatingCaptureWidget />
 
     </div>
   );

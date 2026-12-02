@@ -122,7 +122,7 @@ export const Settings: React.FC = () => {
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 bg-slate-50 dark:bg-slate-950 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col relative z-0">
+      <div className="flex-1 glass-card rounded-2xl overflow-hidden flex flex-col relative z-0">
         <div className="flex-1 overflow-y-auto hide-scrollbar p-6 lg:p-8 relative">
           <AnimatePresence mode="wait">
             <motion.div

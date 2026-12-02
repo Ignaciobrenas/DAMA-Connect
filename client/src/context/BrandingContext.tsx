@@ -45,8 +45,8 @@ export const DEFAULT_BRANDING: BrandingConfig = {
   logoUrl: '',
   logoDarkUrl: '',
   logoLightUrl: '',
-  primaryColor: '#0A6E87',
-  secondaryColor: '#0F172A',
+  primaryColor: '#1E3A8A',
+  secondaryColor: '#0A1730',
   borderRadius: 'md',
   companyTaxId: 'B87654323',
   companyAddress: 'Avenida Tecnológica 42, 28046 Madrid, España',
@@ -61,8 +61,8 @@ export const DEFAULT_BRANDING: BrandingConfig = {
   bankAccount: 'ES91 2100 0418 4502 0005 1332',
   // PDF Design Studio Defaults
   pdfTemplate: 'MODERN_STRIPE',
-  pdfAccentColor: '#2563EB',
-  pdfSecondaryColor: '#0F172A',
+  pdfAccentColor: '#1E3A8A',
+  pdfSecondaryColor: '#0A1730',
   pdfShowLogo: true,
   pdfLogoPosition: 'LEFT',
   pdfShowVerifactuQr: true,
@@ -78,17 +78,17 @@ export const DEFAULT_BRANDING: BrandingConfig = {
     'Documento mercantil normalizado conforme a ISO 216, ISO 8601, ISO 4217 y Reglamento Veri*Factu (RD 1007/2023 & Orden HAC/1177/2024).',
 };
 
-const LEGACY_DEFAULT_PRIMARY = '#2563EB';
-const DAMA_PRIMARY = '#0A6E87';
+const LEGACY_DEFAULT_PRIMARIES = new Set(['#2563EB', '#0A6E87', '#F2521B']);
+const DAMA_PRIMARY = '#1E3A8A';
 
 /**
  * Installations that never customised the brand color still carry the old
- * generic blue default (in localStorage or the API). Treat it as "unset" so the
- * DAMA identity color applies; any color picked on purpose is kept untouched.
+ * default color (in localStorage or the API). Normalize it to DAMA Deep Navy (#1E3A8A)
+ * while keeping any intentionally selected brand color untouched.
  */
 function normalizeBranding(config: BrandingConfig): BrandingConfig {
-  if ((config.primaryColor || '').toUpperCase() === LEGACY_DEFAULT_PRIMARY) {
-    return { ...config, primaryColor: DAMA_PRIMARY };
+  if (LEGACY_DEFAULT_PRIMARIES.has((config.primaryColor || '').toUpperCase())) {
+    return { ...config, primaryColor: DAMA_PRIMARY, secondaryColor: '#0A1730' };
   }
   return config;
 }
@@ -144,9 +144,9 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty('--brand-color', branding.primaryColor || '#0A6E87');
+    root.style.setProperty('--brand-color', branding.primaryColor || '#1E3A8A');
     root.style.setProperty('--custom-radius', RADIUS_MAP[branding.borderRadius] || '0.85rem');
-    root.style.setProperty('--brand-tint', `${branding.primaryColor || '#0A6E87'}1A`);
+    root.style.setProperty('--brand-tint', `${branding.primaryColor || '#1E3A8A'}1A`);
 
     try {
       localStorage.setItem('dama_crm_branding', JSON.stringify(branding));

@@ -164,6 +164,92 @@ export interface SyncTaskParameterDto {
   order?: number;
 }
 
+export interface OrchestratorSettingsDto {
+  baseUrl: string;
+  apiKey?: string;
+  hasApiKey: boolean;
+  tlsInsecure: boolean;
+  callbackBaseUrl: string;
+}
+
+export interface OrchestratorWorkflowDto {
+  id: string;
+  name: string;
+  url: string;
+  webhookUrl?: string | null;
+  authToken?: string | null;
+  hasAuthToken?: boolean;
+  version: string;
+  description?: string | null;
+  tags: string[];
+  isActive: boolean;
+  executionsCount: number;
+  lastTriggeredAt?: string | null;
+  taskTypeCount?: number;
+  createdAt: string;
+}
+
+export interface DiscoveredN8nWorkflowDto {
+  externalId: string;
+  name: string;
+  active: boolean;
+  webhookPaths: string[];
+  editorUrl: string;
+  webhookUrl: string | null;
+}
+
+export interface SyncWebhookEndpointDto {
+  id: string;
+  name: string;
+  url: string;
+  accessCode?: string | null;
+  platform: string;
+  status: string;
+  connectionId: string;
+  taskTypeId: string;
+  connection?: SyncConnectionDto;
+  taskType?: SyncTaskTypeDto;
+  receivedCount: number;
+  errorCount: number;
+  lastReceivedAt?: string | null;
+  lastError?: string | null;
+  config: Record<string, any>;
+  instructions?: { platform: string; header: string; steps: string[] };
+  createdAt: string;
+}
+
+export interface SyncWebhookEventDto {
+  id: string;
+  webhookEndpointId: string;
+  eventType?: string | null;
+  status: string;
+  responseTime?: number | null;
+  error?: string | null;
+  payload: Record<string, any>;
+  receivedAt: string;
+}
+
+export interface SyncOutgoingWebhookDto {
+  id: string;
+  name: string;
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  payload: Record<string, any>;
+  isActive: boolean;
+  events: string[];
+  description?: string | null;
+  secret?: string | null;
+  hasSecret?: boolean;
+  timeoutSeconds: number;
+  retryAttempts: number;
+  successCount: number;
+  errorCount: number;
+  lastTriggered?: string | null;
+  lastError?: string | null;
+  createdAt: string;
+}
+
 export interface SyncTaskTypeDto {
   id: string;
   name: string;
@@ -174,10 +260,13 @@ export interface SyncTaskTypeDto {
   color: string;
   isActive: boolean;
   isSystem: boolean;
+  orchestratorWorkflowId?: string | null;
+  orchestratorWorkflow?: OrchestratorWorkflowDto | null;
   workflowConfig: {
-    mode: 'connector' | 'webhook';
+    mode: 'connector' | 'webhook' | 'orchestrator';
     connectorKey?: string;
     operation?: string;
+    orchestratorWorkflowId?: string;
     webhookUrl?: string;
     authToken?: string;
     version?: string;
@@ -395,8 +484,87 @@ export const syncHubService = {
   async testConnection(id: string) {
     return api.post(`/sync/connections/${id}/test`);
   },
+  async testHealth(id: string) {
+    return api.post(`/sync/connections/${id}/test-health`);
+  },
+  async initiateOAuth(id: string): Promise<{ authUrl: string } | null> {
+    const res = await api.get(`/sync/connections/${id}/oauth/authorize`, { useCache: false });
+    return res?.success ? res.data : null;
+  },
   async testDraftConnection(payload: Record<string, any>) {
     return api.post('/sync/connections/test-draft', payload);
+  },
+
+  // Orchestrator (n8n)
+  async getOrchestratorSettings(): Promise<OrchestratorSettingsDto | null> {
+    const res = await api.get('/sync/orchestrator/settings', { useCache: false });
+    return res?.success ? res.data : null;
+  },
+  async updateOrchestratorSettings(payload: Partial<OrchestratorSettingsDto>) {
+    return api.put('/sync/orchestrator/settings', payload);
+  },
+  async testOrchestratorInstance(override?: { baseUrl?: string; apiKey?: string; tlsInsecure?: boolean }) {
+    return api.post('/sync/orchestrator/test', override || {});
+  },
+  async discoverN8nWorkflows(): Promise<DiscoveredN8nWorkflowDto[]> {
+    const res = await api.get('/sync/orchestrator/discover', { useCache: false });
+    return unwrap(res, []);
+  },
+  async listOrchestratorWorkflows(): Promise<OrchestratorWorkflowDto[]> {
+    const res = await api.get('/sync/orchestrator/workflows', { useCache: false });
+    return unwrap(res, []);
+  },
+  async createOrchestratorWorkflow(payload: Record<string, any>) {
+    return api.post('/sync/orchestrator/workflows', payload);
+  },
+  async updateOrchestratorWorkflow(id: string, payload: Record<string, any>) {
+    return api.put(`/sync/orchestrator/workflows/${id}`, payload);
+  },
+  async deleteOrchestratorWorkflow(id: string) {
+    return api.delete(`/sync/orchestrator/workflows/${id}`);
+  },
+  async testOrchestratorWorkflow(id: string) {
+    return api.post(`/sync/orchestrator/workflows/${id}/test`);
+  },
+
+  // Webhooks (Inbound Endpoints & Outgoing Notifications)
+  async listWebhookEndpoints(): Promise<SyncWebhookEndpointDto[]> {
+    const res = await api.get('/sync/webhook-endpoints', { useCache: false });
+    return unwrap(res, []);
+  },
+  async createWebhookEndpoint(payload: {
+    name?: string;
+    connectionId: string;
+    taskTypeId: string;
+    config?: Record<string, any>;
+  }) {
+    return api.post('/sync/webhook-endpoints', payload);
+  },
+  async deleteWebhookEndpoint(id: string) {
+    return api.delete(`/sync/webhook-endpoints/${id}`);
+  },
+  async testWebhookEndpoint(id: string) {
+    return api.post(`/sync/webhook-endpoints/${id}/test`);
+  },
+  async getWebhookEndpointEvents(id: string): Promise<SyncWebhookEventDto[]> {
+    const res = await api.get(`/sync/webhook-endpoints/${id}/events`, { useCache: false });
+    return unwrap(res, []);
+  },
+  async listOutgoingWebhooks(): Promise<SyncOutgoingWebhookDto[]> {
+    const res = await api.get('/sync/outgoing-webhooks', { useCache: false });
+    return unwrap(res, []);
+  },
+  async createOutgoingWebhook(payload: Record<string, any>) {
+    return api.post('/sync/outgoing-webhooks', payload);
+  },
+  async updateOutgoingWebhook(id: string, payload: Record<string, any>) {
+    return api.put(`/sync/outgoing-webhooks/${id}`, payload);
+  },
+  async deleteOutgoingWebhook(id: string) {
+    return api.delete(`/sync/outgoing-webhooks/${id}`);
+  },
+  async testOutgoingWebhook(id: string) {
+    return api.post(`/sync/outgoing-webhooks/${id}/test`);
   },
 
   // API Keys
@@ -479,6 +647,18 @@ export const syncHubService = {
   },
   async quickExecuteTask(payload: Record<string, any>) {
     return api.post('/sync/tasks/quick-execute', payload);
+  },
+  async redispatchPendingTasks(limit = 25) {
+    return api.post('/sync/tasks/redispatch-pending', { limit });
+  },
+  async purgeWebhookExecutions(olderThanDays = 7) {
+    return api.post('/sync/tasks/purge-webhook-executions', { olderThanDays });
+  },
+  async uploadTaskFile(
+    id: string,
+    payload: { fileName: string; content: string; delimiter?: string; batchSize?: number }
+  ) {
+    return api.post(`/sync/tasks/${id}/upload-file`, payload);
   },
   async getTaskHistory(id: string): Promise<{
     taskId: string;
