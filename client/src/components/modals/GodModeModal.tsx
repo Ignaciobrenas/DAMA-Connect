@@ -89,8 +89,8 @@ export const GodModeModal: React.FC<GodModeModalProps> = ({
     setLoading(true);
     try {
       const res = await api.get('/god/tenants');
-      if (res.data?.success) {
-        setTenants(res.data.data);
+      if (res.success && res.data) {
+        setTenants(res.data);
       }
     } catch (err: any) {
       toast.error(t('godMode.fetchError'));
@@ -116,16 +116,18 @@ export const GodModeModal: React.FC<GodModeModalProps> = ({
         maxUsers: newMaxUsers,
       });
 
-      if (res.data?.success) {
+      if (res.success) {
         toast.success(t('godMode.tenantCreated'));
         setActiveSubTab('list');
         setNewSlug('');
         setNewName('');
         setNewDomain('');
         fetchTenants();
+      } else {
+        toast.error(res.message || t('godMode.createError'));
       }
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t('godMode.createError'));
+      toast.error(err?.message || t('godMode.createError'));
     } finally {
       setSubmitting(false);
     }
@@ -194,9 +196,11 @@ export const GodModeModal: React.FC<GodModeModalProps> = ({
       const res = await api.patch(`/god/tenants/${tenant.id}/status`, {
         status: tenant.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE',
       });
-      if (res.data?.success) {
-        toast.success(res.data.message);
+      if (res.success) {
+        toast.success(res.message || 'Estado actualizado');
         fetchTenants();
+      } else {
+        toast.error(res.message || t('godMode.statusError'));
       }
     } catch (err: any) {
       toast.error(t('godMode.statusError'));
@@ -208,7 +212,7 @@ export const GodModeModal: React.FC<GodModeModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 m-auto"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -224,7 +228,7 @@ export const GodModeModal: React.FC<GodModeModalProps> = ({
               <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 {t('godMode.title')}
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 font-mono font-medium">
-                  SuperAdmin
+                  Administrador
                 </span>
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -508,7 +512,7 @@ export const GodModeModal: React.FC<GodModeModalProps> = ({
                                 </h4>
                                 {tenant.isGodTenant && (
                                   <span className="text-xs px-2 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-400 font-semibold">
-                                    GOD
+                                    Empresa Principal
                                   </span>
                                 )}
                               </div>

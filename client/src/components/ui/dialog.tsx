@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { clsx } from 'clsx';
 
 // Context
@@ -48,30 +49,32 @@ interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement> {
 export const DialogContent: React.FC<DialogContentProps> = ({ children, className, ...props }) => {
   const { open, setOpen } = useContext(DialogContext);
   if (!open) return null;
-  return (
+  const content = (
     <>
       {/* Overlay */}
       <div
-        className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm"
+        className="fixed inset-0 z-50 bg-[#0A1730]/45 backdrop-blur-sm"
         onClick={() => setOpen(false)}
       />
       {/* Panel – siempre centrado */}
       <div
         className={clsx(
-          'fixed inset-0 z-50 flex items-center justify-center p-4',
+          'fixed inset-0 z-50 flex items-center justify-center p-4 m-auto',
           'pointer-events-none'
         )}
       >
         <div
+          role="dialog"
+          aria-modal="true"
           className={clsx(
-            'relative pointer-events-auto w-full max-w-lg rounded-lg border border-slate-200 bg-white p-6 shadow-xl',
+            'relative pointer-events-auto w-full max-w-lg rounded-2xl glass-modal p-6 m-auto',
             className
           )}
           {...props}
         >
           {/* Close button */}
           <button
-            className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 text-xl leading-none"
+            className="absolute top-4 right-4 text-[#475569] hover:text-[#0A1730] dark:text-[#94A3B8] dark:hover:text-white text-xl leading-none"
             onClick={() => setOpen(false)}
             aria-label="Cerrar"
           >
@@ -82,6 +85,7 @@ export const DialogContent: React.FC<DialogContentProps> = ({ children, classNam
       </div>
     </>
   );
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 };
 
 // Header

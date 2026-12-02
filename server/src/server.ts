@@ -26,6 +26,7 @@ import customFieldsRoutes from './modules/custom-fields/custom-fields.routes';
 import leadCaptureRoutes from './modules/lead-capture/lead-capture.routes';
 import brandingRoutes from './modules/branding/branding.routes';
 import integrationsRoutes from './modules/integrations/integrations.routes';
+import syncRoutes from './modules/sync/sync.routes';
 import godRoutes from './modules/god/god.routes';
 import ticketsRoutes from './modules/tickets/tickets.routes';
 import expensesRoutes from './modules/expenses/expenses.routes';
@@ -48,6 +49,7 @@ app.set('trust proxy', 1);
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     hsts: {
       maxAge: 31536000,
       includeSubDomains: true,
@@ -59,11 +61,26 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
-        styleSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com', 'https://fonts.googleapis.com'],
+        scriptSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com', 'https://accounts.google.com'],
+        styleSrc: [
+          "'self'",
+          "'unsafe-inline'",
+          'https://unpkg.com',
+          'https://fonts.googleapis.com',
+          'https://accounts.google.com',
+        ],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
         imgSrc: ["'self'", 'data:', 'https:', 'blob:'],
-        connectSrc: ["'self'", 'ws:', 'wss:', 'http:', 'https:'],
+        frameSrc: ["'self'", 'https://accounts.google.com'],
+        connectSrc: [
+          "'self'",
+          'ws:',
+          'wss:',
+          'http:',
+          'https:',
+          'https://accounts.google.com',
+          'https://oauth2.googleapis.com',
+        ],
         frameAncestors: ["'none'"],
         objectSrc: ["'none'"],
       },
@@ -119,8 +136,23 @@ app.use(
 );
 
 app.use(morgan(config.env === 'development' ? 'dev' : 'combined'));
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(
+  express.json({
+    limit: '10mb',
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
+app.use(
+  express.urlencoded({
+    extended: true,
+    limit: '10mb',
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 
 // Healthcheck endpoint for Docker & Traefik
 app.get('/api/health', (req, res) => {
@@ -200,6 +232,7 @@ app.use('/api/custom-fields', customFieldsRoutes);
 app.use('/api/lead-capture', leadCaptureRoutes);
 app.use('/api/branding', brandingRoutes);
 app.use('/api/integrations', integrationsRoutes);
+app.use('/api/sync', syncRoutes);
 app.use('/api/god', godRoutes);
 app.use('/api/tickets', ticketsRoutes);
 app.use('/api/planner', plannerRoutes);

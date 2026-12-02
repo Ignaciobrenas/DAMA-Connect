@@ -45,8 +45,8 @@ export const DEFAULT_BRANDING: BrandingConfig = {
   logoUrl: '',
   logoDarkUrl: '',
   logoLightUrl: '',
-  primaryColor: '#2563EB',
-  secondaryColor: '#0F172A',
+  primaryColor: '#1E3A8A',
+  secondaryColor: '#0A1730',
   borderRadius: 'md',
   companyTaxId: 'B87654323',
   companyAddress: 'Avenida Tecnológica 42, 28046 Madrid, España',
@@ -61,8 +61,8 @@ export const DEFAULT_BRANDING: BrandingConfig = {
   bankAccount: 'ES91 2100 0418 4502 0005 1332',
   // PDF Design Studio Defaults
   pdfTemplate: 'MODERN_STRIPE',
-  pdfAccentColor: '#2563EB',
-  pdfSecondaryColor: '#0F172A',
+  pdfAccentColor: '#1E3A8A',
+  pdfSecondaryColor: '#0A1730',
   pdfShowLogo: true,
   pdfLogoPosition: 'LEFT',
   pdfShowVerifactuQr: true,
@@ -77,6 +77,21 @@ export const DEFAULT_BRANDING: BrandingConfig = {
   pdfFooterLegalText:
     'Documento mercantil normalizado conforme a ISO 216, ISO 8601, ISO 4217 y Reglamento Veri*Factu (RD 1007/2023 & Orden HAC/1177/2024).',
 };
+
+const LEGACY_DEFAULT_PRIMARIES = new Set(['#2563EB', '#0A6E87', '#F2521B']);
+const DAMA_PRIMARY = '#1E3A8A';
+
+/**
+ * Installations that never customised the brand color still carry the old
+ * default color (in localStorage or the API). Normalize it to DAMA Deep Navy (#1E3A8A)
+ * while keeping any intentionally selected brand color untouched.
+ */
+function normalizeBranding(config: BrandingConfig): BrandingConfig {
+  if (LEGACY_DEFAULT_PRIMARIES.has((config.primaryColor || '').toUpperCase())) {
+    return { ...config, primaryColor: DAMA_PRIMARY, secondaryColor: '#0A1730' };
+  }
+  return config;
+}
 
 const RADIUS_MAP: Record<string, string> = {
   sm: '0.5rem',
@@ -100,7 +115,7 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [branding, setBranding] = useState<BrandingConfig>(() => {
     try {
       const saved = localStorage.getItem('dama_crm_branding');
-      return saved ? { ...DEFAULT_BRANDING, ...JSON.parse(saved) } : DEFAULT_BRANDING;
+      return saved ? normalizeBranding({ ...DEFAULT_BRANDING, ...JSON.parse(saved) }) : DEFAULT_BRANDING;
     } catch {
       return DEFAULT_BRANDING;
     }
@@ -129,9 +144,9 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty('--brand-color', branding.primaryColor || '#2563EB');
+    root.style.setProperty('--brand-color', branding.primaryColor || '#1E3A8A');
     root.style.setProperty('--custom-radius', RADIUS_MAP[branding.borderRadius] || '0.85rem');
-    root.style.setProperty('--brand-tint', `${branding.primaryColor || '#2563EB'}1A`);
+    root.style.setProperty('--brand-tint', `${branding.primaryColor || '#1E3A8A'}1A`);
 
     try {
       localStorage.setItem('dama_crm_branding', JSON.stringify(branding));
@@ -143,7 +158,7 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       .then((res) => {
         if (res.success && res.data) {
           setBranding((prev) => {
-            const merged = { ...prev, ...res.data };
+            const merged = normalizeBranding({ ...prev, ...res.data });
             try {
               localStorage.setItem('dama_crm_branding', JSON.stringify(merged));
             } catch {}
@@ -156,7 +171,7 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const unsub = wsClient.on('branding:update', (updated: BrandingConfig) => {
       if (updated) {
         setBranding((prev) => {
-          const merged = { ...prev, ...updated };
+          const merged = normalizeBranding({ ...prev, ...updated });
           try {
             localStorage.setItem('dama_crm_branding', JSON.stringify(merged));
           } catch {}
@@ -216,12 +231,12 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       // Official immutable DAMA logo placeholders from client/public/assets/logos/
       if (variant === 'full') {
-        return dark ? './assets/logos/dama-logo-white.png' : './assets/logos/dama-logo-dark.png';
+        return dark ? '/assets/logos/dama-logo-white.png' : '/assets/logos/dama-logo-dark.png';
       }
       if (variant === 'vertical') {
-        return dark ? './assets/logos/dama-logo-vertical-white.png' : './assets/logos/dama-logo-vertical-dark.png';
+        return dark ? '/assets/logos/dama-logo-vertical-white.png' : '/assets/logos/dama-logo-vertical-dark.png';
       }
-      return dark ? './assets/logos/dama-symbol-white.png' : './assets/logos/dama-symbol-dark.png';
+      return dark ? '/assets/logos/dama-symbol-white.png' : '/assets/logos/dama-symbol-dark.png';
     },
     [branding, isDarkMode, isCustomLogo]
   );

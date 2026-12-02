@@ -322,20 +322,26 @@ export async function downloadInvoicePdf(req: Request, res: Response): Promise<v
 
     if (!invoice.proforma) {
       try {
-        const issuerNif = branding.companyTaxId || 'B00000000';
-        const prevHash = await getPreviousInvoiceHash(invoice.tenantId);
-        const vfResult = calculateVerifactuHash({
-          issuerNif,
-          invoiceNumber: invoice.invoiceNumber,
-          issueDate: invoice.issueDate,
-          invoiceType: invoice.isRectifying ? 'R1' : 'F1',
-          taxAmount: invoice.taxAmount,
-          totalAmount: invoice.total,
-          previousRecordHash: prevHash,
-        });
+        if (invoice.verifactuHash && invoice.verifactuQrUrl) {
+          verifactuHash = invoice.verifactuHash;
+          verifactuQrBuffer = await generateVerifactuQrBuffer(invoice.verifactuQrUrl);
+        } else {
+          const issuerNif = branding.companyTaxId || 'B00000000';
+          const prevHash = invoice.previousInvoiceHash ?? (await getPreviousInvoiceHash(invoice.tenantId));
+          const vfResult = calculateVerifactuHash({
+            issuerNif,
+            invoiceNumber: invoice.invoiceNumber,
+            issueDate: invoice.issueDate,
+            invoiceType: invoice.isRectifying ? 'R1' : 'F1',
+            taxAmount: invoice.taxAmount,
+            totalAmount: invoice.total,
+            previousRecordHash: prevHash,
+            generationTimestamp: invoice.verifactuGeneratedAt || invoice.createdAt,
+          });
 
-        verifactuHash = vfResult.hash;
-        verifactuQrBuffer = await generateVerifactuQrBuffer(vfResult.qrUrl);
+          verifactuHash = invoice.verifactuHash || vfResult.hash;
+          verifactuQrBuffer = await generateVerifactuQrBuffer(invoice.verifactuQrUrl || vfResult.qrUrl);
+        }
       } catch (vfErr) {
         console.error('Veri*Factu hash/QR computation note:', vfErr);
       }
@@ -933,9 +939,7 @@ export async function signPublicQuote(req: Request, res: Response): Promise<void
     let createdInvoice = null;
 
     if (!existingInvoice) {
-      const year = new Date().getFullYear();
-      const count = await prisma.invoice.count({ where: { tenantId: quote.tenantId || 'master' } });
-      const invoiceNumber = `FAC-${year}-${String(count + 1).padStart(4, '0')}`;
+      const invoiceNumber = await getNextDocumentNumber(prisma, 'invoice', 'FAC', quote.tenantId || 'master');
 
       createdInvoice = await prisma.invoice.create({
         data: {
@@ -1534,9 +1538,7 @@ export async function rectifyInvoice(req: Request, res: Response): Promise<void>
       return;
     }
 
-    const year = new Date().getFullYear();
-    const count = await prisma.invoice.count({ where: { tenantId } });
-    const invoiceNumber = `REC-${year}-${String(count + 1).padStart(4, '0')}`;
+    const invoiceNumber = await getNextDocumentNumber(prisma, 'invoice', 'REC', tenantId);
 
     // Negative items or adjusted rectify amount
     const isPartial = rectifyAmount !== undefined && rectifyAmount !== null && parseFloat(rectifyAmount) > 0;
@@ -1626,9 +1628,7 @@ export async function duplicateInvoice(req: Request, res: Response): Promise<voi
       return;
     }
 
-    const year = new Date().getFullYear();
-    const count = await prisma.invoice.count({ where: { tenantId } });
-    const invoiceNumber = `FAC-${year}-${String(count + 1).padStart(4, '0')}`;
+    const invoiceNumber = await getNextDocumentNumber(prisma, 'invoice', 'FAC', tenantId);
 
     const duplicate = await prisma.invoice.create({
       data: {

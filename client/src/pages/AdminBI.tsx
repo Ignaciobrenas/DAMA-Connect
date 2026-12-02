@@ -18,7 +18,7 @@ import { apiRequest } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { ThinkingOrb } from 'thinking-orbs';
 
-const COLORS = ['#2563EB', '#64748B', '#F59E0B', '#10B981', '#EF4444'];
+const COLORS = ['#0F2D6B', '#1D4ED8', '#0E7490', '#10B981', '#64748B'];
 
 export const AdminBI: React.FC = () => {
   const { t } = useLanguage();
@@ -108,7 +108,7 @@ export const AdminBI: React.FC = () => {
                   cursor={{ stroke: '#E2E8F0', strokeWidth: 2 }}
                   contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
                 />
-                <Line type="monotone" dataKey="total" stroke="#2563EB" strokeWidth={3} dot={{ r: 4, strokeWidth: 2 }} activeDot={{ r: 6 }} />
+                <Line type="monotone" dataKey="total" stroke="#1D4ED8" strokeWidth={3} dot={{ r: 4, strokeWidth: 2, fill: '#1D4ED8' }} activeDot={{ r: 6 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -142,7 +142,7 @@ export const AdminBI: React.FC = () => {
 
       {/* System Health & Audit */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-1 bg-slate-900 text-white rounded-3xl p-6 shadow-sm relative overflow-hidden">
+        <div className="lg:col-span-1 glass-card rounded-3xl p-6 relative overflow-hidden">
           <div className="absolute top-0 right-0 p-4 opacity-10">
             <Server className="w-32 h-32" />
           </div>

@@ -11,10 +11,12 @@ import {
   handleAbandonedCart,
   handleEcommerceOrder,
   updateMarketingConsent,
+  getConsentStatus,
   submitSupportTicket,
   getClientTickets,
   exportCustomerData,
   submitArcoRequest,
+  getArcoRequests,
 } from './lead-capture.controller';
 
 const router = Router();
@@ -35,8 +37,10 @@ router.post('/ecommerce/cart-abandoned', handleAbandonedCart);
 router.post('/ecommerce/order', handleEcommerceOrder);
 
 // 4. Privacidad RGPD & Consentimientos
+router.get('/consent-status', getConsentStatus);
 router.post('/consent', updateMarketingConsent);
 router.get('/privacy-export', authMiddleware, exportCustomerData);
+router.get('/arco-requests', authMiddleware, getArcoRequests);
 router.post('/arco-request', submitArcoRequest);
 
 // 5. Helpdesk Ticketing

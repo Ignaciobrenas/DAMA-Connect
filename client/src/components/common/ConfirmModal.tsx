@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertTriangle, Trash2, HelpCircle, X, Check } from 'lucide-react';
 import { soundService } from '../../services/sound';
@@ -91,12 +92,12 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
     }
   };
 
-  return (
+  const modalContent = (
     <AnimatePresence>
       {isOpen && (
         <div
           data-testid="confirm-modal-backdrop"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 m-auto bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 m-auto bg-[#0A1730]/45 backdrop-blur-xs animate-in fade-in duration-150"
           onClick={() => {
             if (!isLoading) onClose();
           }}
@@ -110,7 +111,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.94, y: 10 }}
             transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-slate-800 text-center relative overflow-hidden m-auto"
+            className="w-full max-w-md glass-modal rounded-2xl p-6 text-center relative overflow-hidden m-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Top Close Button */}
@@ -172,4 +173,6 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       )}
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

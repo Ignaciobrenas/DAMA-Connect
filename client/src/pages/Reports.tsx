@@ -107,20 +107,20 @@ export const Reports: React.FC = () => {
     salesData?.monthlyRevenue?.map((m: any) => ({
       label: m.month,
       value: m.revenue,
-      color: '#3B82F6',
+      color: '#1E3A8A',
     })) || [];
 
   const dealsDonutData = [
     { label: 'Ganadas', value: kpis.wonDealsCount || 0, color: '#10B981' },
-    { label: 'Perdidas', value: kpis.lostDealsCount || 0, color: '#EF4444' },
-    { label: 'En Curso', value: kpis.openDealsCount || 0, color: '#3B82F6' },
+    { label: 'Perdidas', value: kpis.lostDealsCount || 0, color: '#F43F5E' },
+    { label: 'En Curso', value: kpis.openDealsCount || 0, color: '#1D4ED8' },
   ].filter((d) => d.value > 0);
 
   const agileDonutData = [
     { label: 'Hechas', value: agileData?.doneTasks || 0, color: '#10B981' },
-    { label: 'En Curso', value: agileData?.inProgressTasks || 0, color: '#3B82F6' },
-    { label: 'Revisión', value: agileData?.reviewTasks || 0, color: '#F59E0B' },
-    { label: 'Por Hacer', value: agileData?.todoTasks || 0, color: '#8B5CF6' },
+    { label: 'En Curso', value: agileData?.inProgressTasks || 0, color: '#1D4ED8' },
+    { label: 'Revisión', value: agileData?.reviewTasks || 0, color: '#0E7490' },
+    { label: 'Por Hacer', value: agileData?.todoTasks || 0, color: '#64748B' },
   ].filter((d) => d.value > 0);
 
   return (

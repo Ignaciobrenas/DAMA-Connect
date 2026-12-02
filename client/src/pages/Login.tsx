@@ -30,6 +30,17 @@ import { ValidatedInput } from '../components/common/ValidatedInput';
 import { validateEmail, validateRequired, validateNumber, checkPasswordStrength } from '../utils/validators';
 import { apiRequest } from '../services/api';
 import { getSubdomainTenant } from '../utils/subdomain';
+import {
+  fetchGoogleAuthConfig,
+  GoogleAuthConfig,
+  requestGoogleAccessToken,
+  startGoogleRedirectFlow,
+} from '../services/google-auth.service';
+import Grainient from '../components/auth/Grainient';
+import InteractiveParticles from '../components/auth/InteractiveParticles';
+
+const LOGIN_GRAINIENT_LIGHT = ['#e7eef6', '#dbeafe', '#bfdbfe', '#1e3a8a', '#93c5fd'];
+const LOGIN_GRAINIENT_DARK = ['#050b16', '#0a1730', '#122659', '#1e3a8a', '#2563eb'];
 
 interface LoginProps {
   onNavigatePrivacy?: () => void;
@@ -39,7 +50,7 @@ interface LoginProps {
 type AuthMode = 'login' | 'forgot-password' | 'reset-password' | '2fa';
 
 export const Login: React.FC<LoginProps> = ({ onNavigatePrivacy, onNavigatePortal }) => {
-  const { login, loginWithGoogle, verify2FA } = useAuth();
+  const { login, loginWithGoogle, completeSessionWithToken, verify2FA } = useAuth();
   const { t, language, setLanguage } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const { branding, getLogo } = useBranding();
@@ -67,6 +78,7 @@ export const Login: React.FC<LoginProps> = ({ onNavigatePrivacy, onNavigatePorta
   const [successMessage, setSuccessMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [invitedRole, setInvitedRole] = useState<string | null>(null);
+  const [googleConfig, setGoogleConfig] = useState<GoogleAuthConfig | null>(null);
 
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -87,7 +99,35 @@ export const Login: React.FC<LoginProps> = ({ onNavigatePrivacy, onNavigatePorta
     } else if (tenantParam && tenantParam !== 'master') {
       localStorage.setItem('dama_switch_tenant', tenantParam);
     }
-  }, []);
+
+    // Handle Google OAuth2 redirect callback params cleanly and scrub URL
+    const googleToken = params.get('googleToken');
+    const googleError = params.get('googleError');
+    if (googleToken || googleError) {
+      params.delete('googleToken');
+      params.delete('googleError');
+      const remainingQuery = params.toString();
+      const cleanUrl = `${window.location.pathname}${remainingQuery ? `?${remainingQuery}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, document.title, cleanUrl);
+
+      if (googleError) {
+        setErrorMessage(googleError);
+      } else if (googleToken) {
+        setIsLoading(true);
+        completeSessionWithToken(googleToken).then((res) => {
+          setIsLoading(false);
+          if (!res.success) {
+            setErrorMessage(res.message || 'No se pudo completar el inicio de sesión con Google.');
+          }
+        });
+      }
+    }
+
+    // Pre-fetch Google OAuth availability silently (no error toast on failure)
+    fetchGoogleAuthConfig()
+      .then((cfg) => setGoogleConfig(cfg))
+      .catch(() => {});
+  }, [completeSessionWithToken]);
 
   // Clear messages when mode changes
   const switchMode = (newMode: AuthMode) => {
@@ -120,17 +160,51 @@ export const Login: React.FC<LoginProps> = ({ onNavigatePrivacy, onNavigatePorta
     setIsLoading(true);
 
     try {
+      const cfg = googleConfig ?? (await fetchGoogleAuthConfig());
+      setGoogleConfig(cfg);
+      const tenantSlug = getSubdomainTenant() || localStorage.getItem('dama_switch_tenant');
+
+      if (!cfg.configured || !cfg.clientId) {
+        setIsLoading(false);
+        setErrorMessage(
+          'Google Sign-In no está configurado todavía. Define GOOGLE_CLIENT_ID (y opcionalmente GOOGLE_CLIENT_SECRET) en el servidor o en Integraciones.'
+        );
+        return;
+      }
+
+      const tokenResult = await requestGoogleAccessToken(cfg.clientId);
+
+      if (tokenResult.cancelled) {
+        setIsLoading(false);
+        return;
+      }
+
+      if (tokenResult.popupBlocked && cfg.oauthRedirectEnabled) {
+        startGoogleRedirectFlow(tenantSlug);
+        return;
+      }
+
+      if (!tokenResult.accessToken && !tokenResult.credential) {
+        if (cfg.oauthRedirectEnabled) {
+          startGoogleRedirectFlow(tenantSlug);
+          return;
+        }
+        setIsLoading(false);
+        setErrorMessage(tokenResult.errorMessage || 'No se pudo completar la autenticación con Google.');
+        return;
+      }
+
       const res = await loginWithGoogle({
-        email: 'ignaciobrenas@gmail.com',
-        name: 'Ignacio (Google Workspace)',
+        accessToken: tokenResult.accessToken,
+        credential: tokenResult.credential,
       });
       setIsLoading(false);
       if (!res.success) {
-        setErrorMessage(res.message || 'Error al iniciar sesión con Google');
+        setErrorMessage(res.message || 'Error al iniciar sesión con Google.');
       }
     } catch (err: any) {
       setIsLoading(false);
-      setErrorMessage(err.message || 'Error de autenticación con Google');
+      setErrorMessage(err?.message || 'Error de autenticación con Google.');
     }
   };
 
@@ -160,6 +234,7 @@ export const Login: React.FC<LoginProps> = ({ onNavigatePrivacy, onNavigatePorta
     const res = await apiRequest('/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email }),
+      suppressToast: true,
     });
     setIsLoading(false);
 
@@ -196,6 +271,7 @@ export const Login: React.FC<LoginProps> = ({ onNavigatePrivacy, onNavigatePorta
         code: resetCode,
         newPassword,
       }),
+      suppressToast: true,
     });
     setIsLoading(false);
 
@@ -227,32 +303,29 @@ export const Login: React.FC<LoginProps> = ({ onNavigatePrivacy, onNavigatePorta
 
 
   return (
-    <div className="min-h-screen relative overflow-hidden flex flex-col items-center justify-center p-4 sm:p-6 bg-slate-100 dark:bg-slate-950 transition-colors duration-300">
-      
-      {/* Animated Background */}
+    <div className="min-h-screen relative overflow-hidden flex flex-col items-center justify-center p-4 sm:p-6 bg-[#e7eef6] dark:bg-[#050b16] transition-colors duration-300">
+
+      {/* Interactive Grainient WebGL Shader + Interactive Particles Background */}
       <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
-        <motion.div
-          animate={{
-            scale: [1, 1.2, 1],
-            opacity: [0.3, 0.5, 0.3],
-            rotate: [0, 90, 0]
-          }}
-          transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
-          className="absolute -top-[20%] -left-[10%] w-[70vw] h-[70vw] max-w-[800px] max-h-[800px] rounded-full bg-gradient-to-br from-blue-400/30 to-indigo-500/20 dark:from-blue-600/15 dark:to-indigo-900/15 blur-[100px]"
+        <Grainient
+          colors={theme === 'dark' ? LOGIN_GRAINIENT_DARK : LOGIN_GRAINIENT_LIGHT}
+          angle={55}
+          flow={0.8}
+          silk={0.35}
+          grainAmount={0.06}
+          interactive
+          clickSwirl
+          lightMode={theme !== 'dark'}
         />
-        <motion.div
-          animate={{
-            scale: [1, 1.3, 1],
-            opacity: [0.2, 0.4, 0.2],
-            rotate: [0, -90, 0]
-          }}
-          transition={{ duration: 25, repeat: Infinity, ease: "linear" }}
-          className="absolute -bottom-[20%] -right-[10%] w-[60vw] h-[60vw] max-w-[600px] max-h-[600px] rounded-full bg-gradient-to-tl from-purple-400/20 to-blue-500/30 dark:from-purple-800/15 dark:to-blue-900/15 blur-[120px]"
+        <InteractiveParticles lightMode={theme !== 'dark'} density={72} />
+        <div
+          className="absolute inset-0 bg-[#e7eef6]/30 dark:bg-[#050b16]/40 transition-colors duration-300"
+          aria-hidden="true"
         />
       </div>
 
       {/* Auth Card Container */}
-      <div className="w-full max-w-md bg-white/80 dark:bg-slate-900/80 backdrop-blur-2xl rounded-[2rem] shadow-2xl shadow-blue-900/10 dark:shadow-none border border-white/60 dark:border-slate-800/80 p-6 sm:p-8 relative z-10 transition-all duration-300">
+      <div className="w-full max-w-md glass-modal rounded-3xl p-6 sm:p-8 relative z-10 transition-all duration-300">
         
         {/* Top Controls: Language & Dark/Light Mode */}
         <div className="flex items-center justify-between pb-4 mb-4 border-b border-gray-100 dark:border-slate-800/80">
@@ -304,9 +377,9 @@ export const Login: React.FC<LoginProps> = ({ onNavigatePrivacy, onNavigatePorta
         <div className="text-center mb-6">
           <div className="flex items-center justify-center mb-4">
             <img
-              src={getLogo('full')}
-              alt={branding.companyName || 'DAMA'}
-              className="h-8 sm:h-9 w-auto max-w-[200px] object-contain transition-all duration-200"
+              src={theme === 'dark' ? '/assets/logos/dama-logo-white.png' : '/assets/logos/dama-logo-color.png'}
+              alt="DAMA"
+              className="h-9 sm:h-10 w-auto max-w-[200px] object-contain transition-all duration-200"
             />
           </div>
 
@@ -712,26 +785,28 @@ export const Login: React.FC<LoginProps> = ({ onNavigatePrivacy, onNavigatePorta
         </AnimatePresence>
       </div>
 
-        {/* External Footer Links */}
-      <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-xs text-gray-500 dark:text-slate-400 z-10">
-        {onNavigatePortal && (
-          <button
-            onClick={onNavigatePortal}
-            className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors inline-flex items-center space-x-1"
-          >
-            <span>{t('clientPortalLink')}</span>
-            <ExternalLink className="w-3 h-3" />
-          </button>
-        )}
-        {onNavigatePrivacy && (
-          <button
-            onClick={onNavigatePrivacy}
-            className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors underline"
-          >
-            {t('privacyPolicy')}
-          </button>
-        )}
-      </div>
+      {/* External Footer Links */}
+      {(onNavigatePortal || onNavigatePrivacy) && (
+        <div className="mt-6 px-4 py-1.5 rounded-full bg-white/75 dark:bg-slate-900/65 backdrop-blur-md border border-slate-200/70 dark:border-white/10 shadow-sm flex flex-wrap items-center justify-center gap-4 text-xs text-slate-700 dark:text-slate-200 z-10">
+          {onNavigatePortal && (
+            <button
+              onClick={onNavigatePortal}
+              className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors inline-flex items-center space-x-1 font-medium"
+            >
+              <span>{t('clientPortalLink')}</span>
+              <ExternalLink className="w-3 h-3" />
+            </button>
+          )}
+          {onNavigatePrivacy && (
+            <button
+              onClick={onNavigatePrivacy}
+              className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors underline font-medium"
+            >
+              {t('privacyPolicy')}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

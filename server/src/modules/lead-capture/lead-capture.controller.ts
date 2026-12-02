@@ -834,6 +834,110 @@ export const getClientTickets = async (req: Request, res: Response) => {
 };
 
 /**
+ * RGPD Consent Status Read (Strictly from DB)
+ */
+export const getConsentStatus = async (req: Request, res: Response) => {
+  try {
+    const email = String(req.query.email || req.user?.email || '').toLowerCase().trim();
+    if (!email) {
+      return res.json({ success: true, consent: false, lastUpdated: null });
+    }
+
+    const [contact, lastAudit] = await Promise.all([
+      prisma.contact.findUnique({ where: { email }, select: { id: true, notes: true, updatedAt: true } }),
+      prisma.auditLog.findFirst({
+        where: { action: { in: ['MARKETING_OPT_IN', 'MARKETING_OPT_OUT'] } },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    if (contact) {
+      const contactAudit = await prisma.auditLog.findFirst({
+        where: {
+          entity: 'Contact',
+          entityId: contact.id,
+          action: { in: ['MARKETING_OPT_IN', 'MARKETING_OPT_OUT'] },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (contactAudit) {
+        return res.json({
+          success: true,
+          consent: contactAudit.action === 'MARKETING_OPT_IN',
+          lastUpdated: contactAudit.createdAt,
+          found: true,
+        });
+      }
+      const hasOptOut = (contact.notes || '').includes('OPT-OUT');
+      const hasOptIn = (contact.notes || '').includes('OPT-IN') || (contact.notes || '').includes('Consentimiento Marketing: Sí');
+      return res.json({
+        success: true,
+        consent: hasOptIn && !hasOptOut,
+        lastUpdated: contact.updatedAt,
+        found: true,
+      });
+    }
+
+    if (lastAudit) {
+      return res.json({
+        success: true,
+        consent: lastAudit.action === 'MARKETING_OPT_IN',
+        lastUpdated: lastAudit.createdAt,
+        found: false,
+      });
+    }
+
+    return res.json({ success: true, consent: true, lastUpdated: null, found: false });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * List ARCO/POL Requests from PostgreSQL AuditLog
+ */
+export const getArcoRequests = async (req: Request, res: Response) => {
+  try {
+    const currentUser = req.user;
+    if (!currentUser) {
+      return res.status(401).json({ success: false, message: 'No autenticado' });
+    }
+
+    const isSuper = isGodSuperAdmin(req);
+    const isAdmin = currentUser.role === 'ADMIN' || isSuper;
+
+    const logs = await prisma.auditLog.findMany({
+      where: { entity: 'PrivacyRights' },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+
+    const parsed = logs
+      .map((l) => {
+        let details: any = {};
+        try {
+          details = l.details ? JSON.parse(l.details) : {};
+        } catch {}
+        return {
+          id: l.id,
+          action: l.action,
+          ticketNumber: details.ticketNumber || `ARCO-${l.id.slice(0, 6).toUpperCase()}`,
+          rightType: details.rightType || 'access',
+          fullName: details.fullName || 'Usuario',
+          email: details.email || '',
+          createdAt: l.createdAt,
+        };
+      })
+      .filter((item) => isAdmin || item.email.toLowerCase() === currentUser.email.toLowerCase())
+      .slice(0, 20);
+
+    return res.json({ success: true, data: parsed });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * RGPD Data Export (Right to Data Portability)
  */
 export const exportCustomerData = async (req: Request, res: Response) => {
@@ -853,9 +957,10 @@ export const exportCustomerData = async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, message: 'Acceso denegado: solo puedes exportar tus propios datos personales' });
     }
 
-    // Internal user must have contacts:read permission
+    // Internal user must have contacts:read permission unless exporting their own account data
     const isSuper = isGodSuperAdmin(req);
-    const hasContactsRead = currentUser.role === 'ADMIN' || isSuper || currentUser.permissions?.some(
+    const isSelf = currentUser.email.toLowerCase().trim() === email;
+    const hasContactsRead = currentUser.role === 'ADMIN' || isSuper || isSelf || currentUser.permissions?.some(
       (p) => (p.resource === 'contacts' || p.resource === '*') && (p.action === 'read' || p.action === 'manage')
     );
 
@@ -863,49 +968,60 @@ export const exportCustomerData = async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, message: 'Acceso denegado: requiere permiso para consultar y exportar contactos' });
     }
 
-    const contact = await prisma.contact.findUnique({
-      where: { email },
-      include: {
-        company: true,
-        invoices: { include: { items: true } },
-        deals: true,
-        omniMessages: true,
-      },
-    });
+    const [contact, dbUser] = await Promise.all([
+      prisma.contact.findUnique({
+        where: { email },
+        include: {
+          company: true,
+          invoices: { include: { items: true } },
+          deals: true,
+          omniMessages: true,
+        },
+      }),
+      prisma.user.findUnique({
+        where: { email },
+        select: { id: true, name: true, email: true, role: true, tenantId: true, createdAt: true },
+      }),
+    ]);
 
-    if (!contact) {
-      return res.status(404).json({ success: false, message: 'No existen registros para este email' });
+    if (!contact && !dbUser) {
+      return res.status(404).json({ success: false, message: 'No existen registros en PostgreSQL para este email' });
     }
 
-    if (!isSuper && currentUser.role !== 'CLIENT' && contact.tenantId && contact.tenantId !== currentUser.tenantId) {
+    if (contact && !isSuper && currentUser.role !== 'CLIENT' && contact.tenantId && contact.tenantId !== currentUser.tenantId) {
       return res.status(403).json({ success: false, message: 'Acceso denegado a registros de otra organización' });
     }
 
-    const activities = await prisma.activity.findMany({
-      where: { contactId: contact.id },
-    });
+    const [activities, userTasks] = await Promise.all([
+      contact ? prisma.activity.findMany({ where: { contactId: contact.id } }) : Promise.resolve([]),
+      dbUser ? prisma.task.findMany({ where: { assigneeId: dbUser.id }, select: { id: true, title: true, status: true, createdAt: true } }) : Promise.resolve([]),
+    ]);
 
     const exportPayload = {
       exportTimestamp: new Date().toISOString(),
       reglamento: 'RGPD UE 2016/679 - Artículo 20 (Portabilidad de Datos)',
-      perfil: {
-        id: contact.id,
-        nombre: contact.firstName,
-        apellidos: contact.lastName,
-        email: contact.email,
-        telefono: contact.phone,
-        empresa: contact.company?.name || null,
-        fechaRegistro: contact.createdAt,
-      },
-      facturas: contact.invoices,
-      negociaciones: contact.deals,
-      comunicaciones: contact.omniMessages,
+      perfilContacto: contact
+        ? {
+            id: contact.id,
+            nombre: contact.firstName,
+            apellidos: contact.lastName,
+            email: contact.email,
+            telefono: contact.phone,
+            empresa: contact.company?.name || null,
+            fechaRegistro: contact.createdAt,
+          }
+        : null,
+      cuentaUsuario: dbUser || null,
+      facturas: contact?.invoices || [],
+      negociaciones: contact?.deals || [],
+      comunicaciones: contact?.omniMessages || [],
       actividades: activities,
+      tareasAsignadas: userTasks,
     };
 
     res.setHeader('Content-Type', 'application/json');
-    res.setHeader('Content-Disposition', `attachment; filename="datos-crm-${contact.id}.json"`);
-    return res.json(exportPayload);
+    res.setHeader('Content-Disposition', `attachment; filename="datos-rgpd-${email}.json"`);
+    return res.json({ success: true, data: exportPayload });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });
   }

@@ -44,7 +44,7 @@ export const LanguageModal: React.FC<LanguageModalProps> = ({ isOpen, onClose })
         role="dialog"
         aria-modal="true"
         onClick={onClose}
-        className="fixed top-14 inset-x-0 bottom-0 z-40 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto"
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 m-auto bg-slate-950/40 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto"
       >
         <motion.div
           initial={{ opacity: 0, scale: 0.96, y: 8 }}
@@ -52,7 +52,7 @@ export const LanguageModal: React.FC<LanguageModalProps> = ({ isOpen, onClose })
           exit={{ opacity: 0, scale: 0.96, y: 8 }}
           transition={{ type: 'spring', stiffness: 450, damping: 30 }}
           onClick={(e) => e.stopPropagation()}
-          className="relative w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden max-h-[85vh] flex flex-col z-50 m-auto"
+          className="relative w-full max-w-lg glass-modal rounded-3xl overflow-hidden max-h-[85vh] flex flex-col z-50 m-auto"
         >
           {/* Header */}
           <div className="p-5 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/50">

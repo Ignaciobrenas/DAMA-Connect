@@ -44,10 +44,10 @@ export const BarChart: React.FC<BarChartProps> = ({
                 <motion.div
                   initial={{ opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: -6 }}
-                  className="absolute bottom-full z-10 mb-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-gray-900 dark:bg-slate-800 rounded-lg shadow-lg whitespace-nowrap pointer-events-none border border-gray-700/50"
+                  className="absolute bottom-full z-10 mb-1 px-3 py-1.5 text-[11px] font-semibold text-[#0A1730] dark:text-[#F8FAFC] glass-modal rounded-xl whitespace-nowrap pointer-events-none"
                 >
                   <div>{item.label}</div>
-                  <div className="text-blue-300 font-mono font-bold">{valueFormatter(item.value)}</div>
+                  <div className="text-[#1E3A8A] dark:text-[#60A5FA] font-mono tabular-nums font-bold">{valueFormatter(item.value)}</div>
                 </motion.div>
               )}
 
@@ -56,9 +56,9 @@ export const BarChart: React.FC<BarChartProps> = ({
                 initial={{ height: 0 }}
                 animate={{ height: `${heightPercent}%` }}
                 transition={{ type: 'spring', stiffness: 300, damping: 25, delay: idx * 0.04 }}
-                className="w-full max-w-[42px] rounded-t-lg transition-opacity duration-200"
+                className="w-full max-w-[42px] rounded-t-xl transition-opacity duration-200"
                 style={{
-                  backgroundColor: item.color || '#3B82F6',
+                  backgroundColor: item.color || '#1E3A8A',
                   opacity: hoveredIdx !== null && !isHovered ? 0.45 : 1,
                 }}
               />
@@ -120,7 +120,7 @@ export const DonutChart: React.FC<DonutChartProps> = ({
             fill="transparent"
             stroke="currentColor"
             strokeWidth={strokeWidth}
-            className="text-gray-100 dark:text-slate-800"
+            className="text-white/55 dark:text-white/10"
           />
           {data.map((item, idx) => {
             const percent = item.value / total;
@@ -154,12 +154,12 @@ export const DonutChart: React.FC<DonutChartProps> = ({
         {(centerTitle || centerSubtitle) && (
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-4">
             {centerTitle && (
-              <span className="text-xl font-extrabold text-gray-900 dark:text-white leading-tight">
+              <span className="text-xl font-extrabold font-mono tabular-nums text-[#0A1730] dark:text-[#F8FAFC] leading-tight">
                 {centerTitle}
               </span>
             )}
             {centerSubtitle && (
-              <span className="text-[10px] font-medium text-gray-500 dark:text-slate-400 uppercase tracking-wider">
+              <span className="text-[10px] font-medium text-[#475569] dark:text-[#94A3B8] uppercase tracking-wider">
                 {centerSubtitle}
               </span>
             )}

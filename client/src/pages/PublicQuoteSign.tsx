@@ -4,6 +4,7 @@ import { useTranslation } from '../context/LanguageContext';
 import { api } from '../services/api';
 import { LoadingScreen } from '../components/common/Loading';
 import { QuoteSignModal } from '../components/invoicing/QuoteSignModal';
+import { AuroraBackdrop } from '../components/layout/AuroraBackdrop';
 
 export const PublicQuoteSign: React.FC = () => {
   const token = typeof window !== 'undefined'
@@ -24,11 +25,13 @@ export const PublicQuoteSign: React.FC = () => {
     setLoading(true);
     try {
       const res = await api.get(`/invoices/quotes/public/${token}`);
-      if (res.data?.success) {
-        setQuote(res.data.data);
+      if (res.success && res.data) {
+        setQuote(res.data);
+      } else {
+        setError(res.message || t('quotes.quoteNotFound'));
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || t('quotes.quoteNotFound'));
+      setError(err?.message || t('quotes.quoteNotFound'));
     } finally {
       setLoading(false);
     }
@@ -44,8 +47,9 @@ export const PublicQuoteSign: React.FC = () => {
 
   if (error || !quote) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950">
-        <div className="p-8 max-w-md w-full bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl text-center">
+      <div className="min-h-screen relative flex items-center justify-center p-4">
+        <AuroraBackdrop />
+        <div className="p-8 max-w-md w-full glass-card rounded-3xl text-center">
           <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto mb-3" />
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">
             {t('quotes.invalidQuoteLink')}
@@ -61,14 +65,15 @@ export const PublicQuoteSign: React.FC = () => {
   const isAccepted = quote.status === 'ACCEPTED' || Boolean(quote.signatureData);
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 py-12 px-4 sm:px-6">
+    <div className="min-h-screen relative py-12 px-4 sm:px-6">
+      <AuroraBackdrop />
       <div className="max-w-3xl mx-auto space-y-6 animate-fade-in">
         {/* Main Document Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+        <div className="glass-card rounded-3xl overflow-hidden">
           {/* Header */}
           <div
             className="p-8 text-white relative overflow-hidden"
-            style={{ backgroundColor: quote.branding?.primaryColor || '#072053' }}
+            style={{ backgroundColor: quote.branding?.primaryColor || '#1E3A8A' }}
           >
             <div className="flex items-start justify-between relative z-10 gap-4">
               <div>

@@ -14,6 +14,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { apiRequest } from '../../services/api';
+import { wsClient } from '../../services/websocket';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
 
@@ -171,11 +172,13 @@ export const ClockWidget: React.FC<{ compact?: boolean; onStatusChange?: () => v
     };
     window.addEventListener('dama:timer-updated', handleCustomSync);
     window.addEventListener('focus', handleCustomSync);
+    const unsubWs = wsClient.on('timer:updated', handleCustomSync);
 
     return () => {
       clearInterval(interval);
       window.removeEventListener('dama:timer-updated', handleCustomSync);
       window.removeEventListener('focus', handleCustomSync);
+      unsubWs();
     };
   }, [fetchStatus]);
 
@@ -409,11 +412,11 @@ export const ClockWidget: React.FC<{ compact?: boolean; onStatusChange?: () => v
         aria-label="Fichaje de entrada y Timer Harvest"
         data-testid="clock-in-modal"
         onClick={() => setIsModalOpen(false)}
-        className="fixed top-14 inset-x-0 bottom-0 z-40 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4 m-auto overflow-y-auto animate-in fade-in duration-150"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4 m-auto overflow-y-auto animate-in fade-in duration-150"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-[95vw] sm:max-w-lg w-full shadow-2xl animate-in fade-in zoom-in-95 duration-150 m-auto overflow-hidden flex flex-col max-h-[90vh]"
+          className="glass-modal rounded-3xl max-w-[95vw] sm:max-w-lg w-full animate-in fade-in zoom-in-95 duration-150 m-auto overflow-hidden flex flex-col max-h-[90vh]"
         >
           {/* Header */}
           <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between bg-slate-50/60 dark:bg-slate-900">
@@ -738,11 +741,11 @@ export const ClockWidget: React.FC<{ compact?: boolean; onStatusChange?: () => v
         aria-label="Fichaje de salida"
         data-testid="clock-out-modal"
         onClick={() => setIsClockOutModalOpen(false)}
-        className="fixed top-14 inset-x-0 bottom-0 z-40 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4 m-auto overflow-y-auto animate-in fade-in duration-150"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4 m-auto overflow-y-auto animate-in fade-in duration-150"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-[95vw] sm:max-w-md w-full p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-150 m-auto"
+          className="glass-modal rounded-3xl max-w-[95vw] sm:max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-150 m-auto"
         >
           <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center space-x-2.5">
@@ -824,7 +827,7 @@ export const ClockWidget: React.FC<{ compact?: boolean; onStatusChange?: () => v
         {status?.isClockedIn ? (
           <div
             data-testid="topbar-timer-pill"
-            className="h-9 flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl px-2.5 shadow-2xs"
+            className="h-9 flex items-center gap-1.5 glass-soft rounded-xl px-2.5"
           >
             {/* Clickable timer & task trigger to open Harvest Popup */}
             <button
@@ -846,11 +849,11 @@ export const ClockWidget: React.FC<{ compact?: boolean; onStatusChange?: () => v
               </span>
               <span
                 data-testid="topbar-timer-elapsed"
-                className="font-mono tabular-nums text-xs font-bold text-slate-900 dark:text-white"
+                className="font-mono tabular-nums text-xs font-bold text-[#0A1730] dark:text-[#F8FAFC]"
               >
                 {formatTimer(elapsedSeconds)}
               </span>
-              <span className="hidden xl:inline-block text-[11px] font-medium text-slate-500 dark:text-slate-400 max-w-[130px] truncate border-l border-slate-200 dark:border-slate-800 pl-2">
+              <span className="hidden xl:inline-block text-[11px] font-medium text-[#475569] dark:text-[#94A3B8] max-w-[110px] truncate border-l border-[#0F2D6B]/15 dark:border-white/15 pl-2">
                 {activeTaskLabel}
               </span>
             </button>
@@ -863,12 +866,12 @@ export const ClockWidget: React.FC<{ compact?: boolean; onStatusChange?: () => v
               disabled={actionLoading}
               aria-label={isPaused ? 'Reanudar Timer' : 'Pausar Timer'}
               title={isPaused ? 'Reanudar Timer' : 'Pausar Timer'}
-              className="p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+              className="p-1 text-[#475569] hover:text-[#0A1730] dark:text-[#CBD5E1] dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 rounded-lg transition-colors"
             >
               {isPaused ? (
                 <Play className="w-3.5 h-3.5 fill-current text-emerald-600 dark:text-emerald-400" />
               ) : (
-                <Pause className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <Pause className="w-3.5 h-3.5 text-amber-500" />
               )}
             </button>
 
@@ -880,7 +883,7 @@ export const ClockWidget: React.FC<{ compact?: boolean; onStatusChange?: () => v
               disabled={actionLoading}
               aria-label={t('timeTracking.clockOut', 'Fichar Salida')}
               title={t('timeTracking.clockOut', 'Fichar Salida')}
-              className="p-1 text-rose-600 hover:text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
+              className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-500/15 rounded-lg transition-colors"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
             </button>
@@ -893,7 +896,7 @@ export const ClockWidget: React.FC<{ compact?: boolean; onStatusChange?: () => v
             disabled={actionLoading}
             aria-label={t('timeTracking.clockIn', 'Fichar Entrada')}
             title={t('timeTracking.clockIn', 'Fichar Entrada / Abrir Timer Harvest')}
-            className="h-9 flex items-center space-x-1.5 px-3 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 shadow-2xs transition-colors"
+            className="h-9 flex items-center space-x-1.5 px-3 text-xs font-semibold rounded-xl brand-solid-gradient hover:opacity-95 text-white shadow-brand transition-all cursor-pointer shrink-0"
           >
             <Play className="w-3 h-3 fill-current" />
             <span className="hidden sm:inline">{t('timeTracking.clockIn', 'Fichar Hora')}</span>
@@ -908,7 +911,7 @@ export const ClockWidget: React.FC<{ compact?: boolean; onStatusChange?: () => v
 
   // Extended view for EmployeePortal or MyTime headers
   return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
+    <div className="glass-card rounded-3xl p-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center space-x-3.5">
           <div
