@@ -5,26 +5,40 @@ class WebSocketClient {
   private listeners: Map<string, Set<WsListener>> = new Map();
   private reconnectTimeout: any = null;
   private isConnected = false;
+  private hasEverOpened = false;
+  private failedAttempts = 0;
 
   public connect(): void {
+    if ((import.meta as any).env?.VITE_WS_ENABLED === 'false') {
+      return;
+    }
+
+    // In serverless deployments (e.g. Vercel without an external VITE_WS_URL), skip WS if unsupported
+    const explicitWsUrl = (import.meta as any).env?.VITE_WS_URL as string | undefined;
+    if (!explicitWsUrl && window.location.hostname.endsWith('.vercel.app')) {
+      return;
+    }
+
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    // If running in development with Vite port 5173, point to backend on port 4001
-    let host = window.location.host;
-    if (window.location.port === '5173' || window.location.port === '5174') {
-      host = `${window.location.hostname}:4001`;
-    }
-    const wsUrl = `${protocol}//${host}/ws`;
+    const wsUrl = explicitWsUrl || `${protocol}//${window.location.host}/ws`;
 
     try {
       this.ws = new WebSocket(wsUrl);
 
       this.ws.onopen = () => {
         this.isConnected = true;
+        this.hasEverOpened = true;
+        this.failedAttempts = 0;
         console.log('[WebSockets] Conectado a DAMA-CRM');
+        const token = localStorage.getItem('dama_token');
+        const tenantId = localStorage.getItem('dama_switch_tenant') || undefined;
+        if (token) {
+          this.send('auth:identify', { token, tenantId });
+        }
         this.emit('connection:change', { connected: true });
       };
 
@@ -42,7 +56,10 @@ class WebSocketClient {
       this.ws.onclose = () => {
         this.isConnected = false;
         this.emit('connection:change', { connected: false });
-        this.scheduleReconnect();
+        if (this.hasEverOpened || this.failedAttempts < 2) {
+          this.failedAttempts += 1;
+          this.scheduleReconnect();
+        }
       };
 
       this.ws.onerror = () => {
@@ -52,7 +69,10 @@ class WebSocketClient {
     } catch {
       this.isConnected = false;
       this.emit('connection:change', { connected: false });
-      this.scheduleReconnect();
+      if (this.hasEverOpened || this.failedAttempts < 2) {
+        this.failedAttempts += 1;
+        this.scheduleReconnect();
+      }
     }
   }
 

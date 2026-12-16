@@ -1,9 +1,26 @@
 # Introducción a DAMA-CRM 🚀
 
 **DAMA-CRM** es una plataforma de Customer Relationship Management (CRM) diseñada bajo tres principios fundamentales:
-1. **100% Self-Hosted:** Eres el dueño absoluto de tus datos, clientes y procesos sin depender de terceros.
-2. **Coste Cero en Licencias e Infraestructura (Zero-Cost):** Diseñado para operar en la capa gratuita perpetua de Oracle Cloud (ARM 4 vCPU + 24GB RAM) o en hardware local conectado de forma segura con Cloudflare Tunnels.
-3. **Modularidad Satelital:** Un núcleo ligero (Core) rodeado de módulos satélite desplegables bajo demanda (Ventas, Planificador Ágil, Facturación, Inventario UnoPIM, Omnicanal y Automatizaciones).
+1. **100% Self-Hosted o Cloud Gratuito:** Eres el dueño absoluto de tus datos, clientes y procesos, con despliegue gratuito directo en **Vercel + Supabase** o en tu propio servidor.
+2. **Coste Cero en Licencias e Infraestructura (Zero-Cost):** Diseñado para operar tanto en la nube sin coste (Vercel + Supabase PostgreSQL) como en servidores ARM / hardware local.
+3. **Modularidad Satelital:** Un núcleo ligero (Core) rodeado de módulos satélite desplegables bajo demanda (Ventas, Planificador Ágil, Facturación Veri*Factu, Inventario, Logística, RRHH, Omnicanal, Automatizaciones y Conectores ERP/E-Commerce).
+
+---
+
+## 🌐 Demo Online y Tour Visual
+
+Puedes probar la plataforma en vivo desde **[https://dama-connect.vercel.app](https://dama-connect.vercel.app)** utilizando la cuenta demo con **todos los permisos habilitados**:
+
+| Campo | Valor |
+| :--- | :--- |
+| **URL Demo** | `https://dama-connect.vercel.app` |
+| **Correo electrónico** | `demo@demo.com` |
+| **Contraseña** | `demo` |
+| **Rol / Permisos** | `ADMIN` (Acceso total a todos los módulos y ajustes RBAC) |
+
+📸 Explora las **27 pantallas completas** de la plataforma en el **[Tour Visual Completo](./visual-tour)**.
+
+![Panel Principal de DAMA-Connect](../assets/screenshots/01-dashboard.png)
 
 ---
 

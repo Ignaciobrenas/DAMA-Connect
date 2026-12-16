@@ -58,7 +58,7 @@ interface ModulesContextType {
 const ModulesContext = createContext<ModulesContextType | undefined>(undefined);
 
 export const ModulesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, user } = useAuth();
   const toast = useToast();
   const { t } = useLanguage();
   const [modules, setModules] = useState<CompanyModulesConfig>(DEFAULT_MODULES);
@@ -66,6 +66,7 @@ export const ModulesProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const fetchModules = async () => {
+    if (authLoading) return;
     if (!isAuthenticated) {
       setModules(DEFAULT_MODULES);
       setIsLoading(false);
@@ -73,7 +74,7 @@ export const ModulesProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     try {
-      const res = await apiRequest('/modules');
+      const res = await apiRequest('/modules', { suppressToast: true });
       if (res.success && res.data) {
         setModules({ ...DEFAULT_MODULES, ...res.data });
         setIsCompanyAdmin(Boolean(res.isCompanyAdmin));
@@ -87,7 +88,7 @@ export const ModulesProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   useEffect(() => {
     fetchModules();
-  }, [isAuthenticated, user?.id]);
+  }, [authLoading, isAuthenticated, user?.id]);
 
   // Real-time WebSocket listener for module activation/deactivation
   useEffect(() => {

@@ -1,6 +1,6 @@
 {
   "name": "dama-connect",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "DAMA-Connect Enterprise CRM, n8n Orchestrator & Modular Sync Hub",
   "workspaces": [
@@ -25,6 +25,7 @@
     "db:migrate:status": "npm --prefix server run db:migrate:status",
     "db:migrate:dev": "npm --prefix server run db:migrate:dev",
     "db:seed": "npm --prefix server run db:seed",
+    "db:bootstrap:cloud": "node scripts/bootstrap-cloud-db.js",
     "prepare": "git config core.hooksPath .githooks || true"
   },
   "keywords": [

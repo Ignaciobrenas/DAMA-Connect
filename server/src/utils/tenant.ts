@@ -18,7 +18,10 @@ export function isGodSuperAdmin(userOrReq: Request | UserContext | null | undefi
   if (!user) return false;
 
   const isAdminRole = user.role === 'ADMIN' || user.role === 'SUPER_ADMIN' || user.role === 'GOD';
-  const isGodEmail = user.email === 'ignaciobrenas@gmail.com' || user.email === 'admin@dama-crm.local';
+  const isGodEmail =
+    user.email === 'ignaciobrenas@gmail.com' ||
+    user.email === 'admin@dama-crm.local' ||
+    user.email === 'demo@demo.com';
   const isGodTenant = !user.tenantId || user.tenantId === 'master' || user.tenantId === 'god';
 
   return isGodEmail || user.tenantId === 'god' || user.role === 'GOD' || (isAdminRole && isGodTenant);

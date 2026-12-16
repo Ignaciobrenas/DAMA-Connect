@@ -1,10 +1,26 @@
 import dotenv from 'dotenv';
 import path from 'path';
 
-// Load from core/.env first, then current working directory and project root
-dotenv.config({ path: path.resolve(__dirname, '../../.env'), override: true });
-dotenv.config({ path: path.resolve(__dirname, '../../../.env'), override: true });
-dotenv.config({ override: true });
+// Load .env files in local development without overriding cloud-injected env vars (Vercel/Render/Docker)
+const isCloudRuntime = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+if (!isCloudRuntime) {
+  dotenv.config({ path: path.resolve(__dirname, '../../.env'), override: true });
+  dotenv.config({ path: path.resolve(__dirname, '../../../.env'), override: true });
+  dotenv.config({ override: true });
+} else {
+  dotenv.config({ path: path.resolve(__dirname, '../../.env'), override: false });
+  dotenv.config({ path: path.resolve(__dirname, '../../../.env'), override: false });
+}
+
+if (!process.env.DATABASE_URL) {
+  const fallbackDbUrl =
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.SUPABASE_DB_URL;
+  if (fallbackDbUrl) {
+    process.env.DATABASE_URL = fallbackDbUrl;
+  }
+}
 
 
 export const config = {
@@ -26,7 +42,11 @@ export const config = {
       .filter(Boolean),
     allowDevFallback: process.env.ALLOW_DEV_GOOGLE_FALLBACK === 'true',
   },
-  databaseUrl: process.env.DATABASE_URL || 'postgresql://crm_user:crm_password@localhost:5433/dama_crm?schema=public',
+  databaseUrl:
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.POSTGRES_URL ||
+    'postgresql://crm_user:crm_password@localhost:5433/dama_crm?schema=public',
   redis: {
     host: process.env.REDIS_HOST || 'localhost',
     port: parseInt(process.env.REDIS_PORT || '6379', 10),

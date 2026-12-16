@@ -57,11 +57,26 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+function isTokenExpired(token: string): boolean {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return true;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(base64));
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
     const token = localStorage.getItem('dama_token');
     const saved = localStorage.getItem('dama_user');
-    if (!token || !saved) {
+    if (!token || !saved || isTokenExpired(token)) {
       localStorage.removeItem('dama_token');
       localStorage.removeItem('dama_user');
       return null;
@@ -84,10 +99,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     window.addEventListener('auth:unauthorized', handleUnauthorized);
 
-    // Verify session
+    // Verify session silently
     const token = localStorage.getItem('dama_token');
-    if (token) {
-      apiRequest('/auth/me')
+    if (token && !isTokenExpired(token)) {
+      apiRequest('/auth/me', { suppressToast: true, useCache: false })
         .then((res) => {
           if (res.success && res.user) {
             setUser(res.user);
@@ -109,6 +124,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setIsLoading(false);
         });
     } else {
+      if (token) {
+        localStorage.removeItem('dama_token');
+        localStorage.removeItem('dama_user');
+        setUser(null);
+      }
       setIsLoading(false);
     }
 

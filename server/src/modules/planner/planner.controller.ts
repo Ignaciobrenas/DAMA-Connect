@@ -8,6 +8,183 @@ import { getNextBoardTaskKey } from '../../utils/document-number';
 // Boards (Agile Projects / Kanban Boards)
 // -----------------------------------------------------------------------------
 
+async function ensureDefaultBoardsForTenant(tenantId: string, creatorUserId?: string): Promise<void> {
+  const existingCount = await prisma.board.count({ where: { tenantId } });
+  if (existingCount > 0) return;
+
+  const prefix = tenantId === 'master' ? 'DAMA' : tenantId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'TEAM';
+  const suffix = Math.floor(100 + Math.random() * 900);
+  const coreKey = `${prefix}-CORE-${suffix}`;
+  const opsKey = `${prefix}-OPS-${suffix}`;
+
+  try {
+    const coreBoard = await prisma.board.create({
+      data: {
+        key: coreKey,
+        name: 'Roadmap Producto & Arquitectura',
+        description: 'Planificación Scrum de integraciones ERP/e-Commerce, seguridad RBAC y mejoras UX.',
+        color: 'gradient-primary',
+        methodology: 'scrum',
+        boardType: 'group',
+        budgetedHours: 160,
+        tenantId,
+        columns: {
+          create: [
+            { title: 'Por Hacer', status: 'todo', position: 0, wipLimit: 8 },
+            { title: 'En Progreso', status: 'in_progress', position: 1, wipLimit: 4 },
+            { title: 'En Revisión', status: 'review', position: 2, wipLimit: 3 },
+            { title: 'Completado', status: 'done', position: 3 },
+          ],
+        },
+      },
+      include: { columns: { orderBy: { position: 'asc' } } },
+    });
+
+    const now = new Date();
+    const sprintEnd = new Date(now.getTime() + 14 * 86400000);
+    const activeSprint = await prisma.boardSprint.create({
+      data: {
+        boardId: coreBoard.id,
+        name: 'Sprint Actual — Conectores & Estabilidad',
+        goal: 'Consolidar flujos de sincronización bidireccional, tableros Kanban y control horario.',
+        startDate: now,
+        endDate: sprintEnd,
+        status: 'active',
+      },
+    });
+
+    const [colTodo, colProg, colRev, colDone] = coreBoard.columns;
+    const sampleTasks = [
+      {
+        column: colTodo,
+        title: 'Configurar webhooks HMAC para pedidos Shopify B2B',
+        description: 'Validar firma criptográfica en tiempo constante y deduplicación por ID de pedido.',
+        priority: 'high',
+        type: 'feature',
+        labels: ['shopify', 'backend'],
+        dueOffsetDays: 5,
+      },
+      {
+        column: colTodo,
+        title: 'Revisar mapeo de tarifas IVA incluido en WooCommerce',
+        description: 'Comprobar tax_class reducida y reconciliación de cliente por NIF.',
+        priority: 'medium',
+        type: 'task',
+        labels: ['woocommerce', 'erp'],
+        dueOffsetDays: 7,
+      },
+      {
+        column: colProg,
+        title: 'Optimizar consultas de telemetría BI y caché de informes',
+        description: 'Reducir latencia en el panel ejecutivo con agregaciones indexadas en PostgreSQL.',
+        priority: 'high',
+        type: 'improvement',
+        labels: ['performance', 'postgresql'],
+        dueOffsetDays: 3,
+      },
+      {
+        column: colRev,
+        title: 'Auditoría de permisos RBAC y aislamiento multitenant',
+        description: 'Verificar matriz de permisos por rol y cobertura de tests automatizados.',
+        priority: 'urgent',
+        type: 'bug',
+        labels: ['seguridad', 'qa'],
+        dueOffsetDays: 1,
+      },
+      {
+        column: colDone,
+        title: 'Despliegue del temporizador Harvest persistente en servidor',
+        description: 'Sincronización UTC inmune a desconexiones con soporte para Chrome y Firefox.',
+        priority: 'medium',
+        type: 'feature',
+        labels: ['harvest', 'extension'],
+        dueOffsetDays: -2,
+      },
+    ];
+
+    for (const item of sampleTasks) {
+      if (!item.column) continue;
+      const key = await getNextBoardTaskKey(prisma, coreBoard.id, coreBoard.key || 'TASK');
+      await prisma.boardTask.create({
+        data: {
+          boardId: coreBoard.id,
+          columnId: item.column.id,
+          sprintId: activeSprint.id,
+          key,
+          title: item.title,
+          description: item.description,
+          priority: item.priority,
+          type: item.type,
+          status: item.column.status || 'todo',
+          assigneeId: creatorUserId || null,
+          dueDate: new Date(now.getTime() + item.dueOffsetDays * 86400000),
+          labels: JSON.stringify(item.labels),
+        },
+      });
+    }
+
+    const opsBoard = await prisma.board.create({
+      data: {
+        key: opsKey,
+        name: 'Operaciones & Implantaciones Cliente',
+        description: 'Seguimiento Kanban de puestas en marcha, formación de equipos y soporte nivel 2.',
+        color: 'gradient-emerald',
+        methodology: 'kanban',
+        boardType: 'group',
+        budgetedHours: 80,
+        tenantId,
+        columns: {
+          create: [
+            { title: 'Backlog', status: 'todo', position: 0 },
+            { title: 'En Curso', status: 'in_progress', position: 1, wipLimit: 5 },
+            { title: 'Validación Cliente', status: 'review', position: 2 },
+            { title: 'Entregado', status: 'done', position: 3 },
+          ],
+        },
+      },
+      include: { columns: { orderBy: { position: 'asc' } } },
+    });
+
+    const [opsTodo, opsProg] = opsBoard.columns;
+    if (opsTodo && opsProg) {
+      const k1 = await getNextBoardTaskKey(prisma, opsBoard.id, opsBoard.key || 'OPS');
+      await prisma.boardTask.create({
+        data: {
+          boardId: opsBoard.id,
+          columnId: opsProg.id,
+          key: k1,
+          title: 'Implantación Veri*Factu y firma digital de presupuestos',
+          description: 'Activar encadenamiento SHA-256 y plantillas PDF corporativas para el cliente piloto.',
+          priority: 'high',
+          type: 'task',
+          status: 'in_progress',
+          assigneeId: creatorUserId || null,
+          dueDate: new Date(now.getTime() + 4 * 86400000),
+          labels: JSON.stringify(['verifactu', 'implantacion']),
+        },
+      });
+      const k2 = await getNextBoardTaskKey(prisma, opsBoard.id, opsBoard.key || 'OPS');
+      await prisma.boardTask.create({
+        data: {
+          boardId: opsBoard.id,
+          columnId: opsTodo.id,
+          key: k2,
+          title: 'Sesión de formación de flujo comercial y portal de empleado',
+          description: 'Walkthrough de 60 minutos con responsables de ventas y RRHH.',
+          priority: 'medium',
+          type: 'task',
+          status: 'todo',
+          assigneeId: creatorUserId || null,
+          dueDate: new Date(now.getTime() + 6 * 86400000),
+          labels: JSON.stringify(['onboarding']),
+        },
+      });
+    }
+  } catch {
+    // Ignore concurrent auto-seed race condition
+  }
+}
+
 export async function getBoards(req: Request, res: Response): Promise<void> {
   try {
     const tenantId = getRequestTenant(req);
@@ -18,7 +195,7 @@ export async function getBoards(req: Request, res: Response): Promise<void> {
       where.tenantId = tenantId;
     }
 
-    const boards = await prisma.board.findMany({
+    let boards = await prisma.board.findMany({
       where,
       include: {
         columns: {
@@ -28,8 +205,10 @@ export async function getBoards(req: Request, res: Response): Promise<void> {
               include: {
                 assignee: { select: { id: true, name: true, email: true, avatar: true } },
                 supervisor: { select: { id: true, name: true, email: true, avatar: true } },
+                sprint: { select: { id: true, name: true, status: true } },
                 assignees: { include: { user: { select: { id: true, name: true, avatar: true } } } },
                 watchers: { select: { userId: true } },
+                _count: { select: { comments: true } },
               },
               orderBy: { createdAt: 'desc' },
             },
@@ -40,6 +219,34 @@ export async function getBoards(req: Request, res: Response): Promise<void> {
       },
       orderBy: { createdAt: 'desc' },
     });
+
+    if (boards.length === 0) {
+      await ensureDefaultBoardsForTenant(tenantId, req.user?.id);
+      boards = await prisma.board.findMany({
+        where,
+        include: {
+          columns: {
+            orderBy: { position: 'asc' },
+            include: {
+              tasks: {
+                include: {
+                  assignee: { select: { id: true, name: true, email: true, avatar: true } },
+                  supervisor: { select: { id: true, name: true, email: true, avatar: true } },
+                  sprint: { select: { id: true, name: true, status: true } },
+                  assignees: { include: { user: { select: { id: true, name: true, avatar: true } } } },
+                  watchers: { select: { userId: true } },
+                  _count: { select: { comments: true } },
+                },
+                orderBy: { createdAt: 'desc' },
+              },
+            },
+          },
+          sprints: { orderBy: { createdAt: 'desc' } },
+          members: { include: { user: { select: { id: true, name: true, email: true, avatar: true } } } },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+    }
 
     res.json({ success: true, data: boards });
   } catch (error: any) {
@@ -215,13 +422,19 @@ export async function createColumn(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const existingCount = await prisma.boardColumn.count({ where: { boardId } });
+    const lastColumn = await prisma.boardColumn.findFirst({
+      where: { boardId },
+      orderBy: { position: 'desc' },
+      select: { position: true },
+    });
+    const nextPosition = (lastColumn?.position ?? -1) + 1;
 
     const column = await prisma.boardColumn.create({
       data: {
         boardId,
         title: title.trim(),
-        position: existingCount,
+        status: req.body.status || 'in_progress',
+        position: nextPosition,
         wipLimit: wipLimit ? parseInt(wipLimit, 10) : null,
         allowedRoles: allowedRoles ? JSON.stringify(allowedRoles) : '[]',
       },
@@ -272,7 +485,7 @@ export async function deleteColumn(req: Request, res: Response): Promise<void> {
 export async function createBoardTask(req: Request, res: Response): Promise<void> {
   try {
     const tenantId = getRequestTenant(req);
-    const { boardId, columnId, title, description, priority, type, dueDate, assigneeId, supervisorId, labels } = req.body;
+    const { boardId, columnId, sprintId, title, description, priority, type, dueDate, assigneeId, supervisorId, labels } = req.body;
 
     if (!boardId || !title) {
       res.status(400).json({ success: false, message: 'Tablero y título son obligatorios' });
@@ -281,7 +494,7 @@ export async function createBoardTask(req: Request, res: Response): Promise<void
 
     const board = await prisma.board.findUnique({
       where: { id: boardId },
-      include: { columns: { orderBy: { position: 'asc' }, take: 1 } },
+      include: { columns: { orderBy: { position: 'asc' } } },
     });
 
     if (!board) {
@@ -289,18 +502,24 @@ export async function createBoardTask(req: Request, res: Response): Promise<void
       return;
     }
 
-    const targetColumnId = columnId || (board.columns[0] ? board.columns[0].id : null);
+    const matchedColumn = columnId
+      ? board.columns.find((c) => c.id === columnId)
+      : board.columns[0];
+    const targetColumnId = matchedColumn ? matchedColumn.id : null;
+    const derivedStatus = matchedColumn?.status || 'todo';
     const key = await getNextBoardTaskKey(prisma, boardId, board.key || 'TASK');
 
     const task = await prisma.boardTask.create({
       data: {
         boardId,
         columnId: targetColumnId,
+        sprintId: sprintId || null,
         key,
         title: title.trim(),
         description: description ? description.trim() : null,
         priority: priority || 'medium',
         type: type || 'task',
+        status: derivedStatus,
         dueDate: dueDate ? new Date(dueDate) : null,
         assigneeId: assigneeId || null,
         supervisorId: supervisorId || null,
@@ -308,7 +527,8 @@ export async function createBoardTask(req: Request, res: Response): Promise<void
       },
       include: {
         assignee: { select: { id: true, name: true, avatar: true } },
-        column: { select: { id: true, title: true } },
+        column: { select: { id: true, title: true, status: true } },
+        sprint: { select: { id: true, name: true, status: true } },
         board: { select: { tenantId: true } },
       },
     });
@@ -342,7 +562,7 @@ export async function createBoardTask(req: Request, res: Response): Promise<void
 export async function updateBoardTask(req: Request, res: Response): Promise<void> {
   try {
     const { id } = req.params;
-    const { title, description, columnId, status, priority, type, dueDate, assigneeId, supervisorId, labels, verified } = req.body;
+    const { title, description, columnId, sprintId, status, priority, type, dueDate, assigneeId, supervisorId, labels, verified } = req.body;
 
     const existingTask = await prisma.boardTask.findUnique({
       where: { id },
@@ -362,7 +582,16 @@ export async function updateBoardTask(req: Request, res: Response): Promise<void
     const data: any = {};
     if (title !== undefined) data.title = title.trim();
     if (description !== undefined) data.description = description ? description.trim() : null;
-    if (columnId !== undefined) data.columnId = columnId;
+    if (columnId !== undefined) {
+      data.columnId = columnId;
+      if (status === undefined && columnId) {
+        const destCol = await prisma.boardColumn.findUnique({ where: { id: columnId }, select: { status: true } });
+        if (destCol?.status) {
+          data.status = destCol.status;
+        }
+      }
+    }
+    if (sprintId !== undefined) data.sprintId = sprintId || null;
     if (status !== undefined) data.status = status;
     if (priority !== undefined) data.priority = priority;
     if (type !== undefined) data.type = type;
@@ -381,7 +610,8 @@ export async function updateBoardTask(req: Request, res: Response): Promise<void
       include: {
         assignee: { select: { id: true, name: true, avatar: true } },
         supervisor: { select: { id: true, name: true, avatar: true } },
-        column: { select: { id: true, title: true } },
+        column: { select: { id: true, title: true, status: true } },
+        sprint: { select: { id: true, name: true, status: true } },
         board: { select: { tenantId: true } },
       },
     });

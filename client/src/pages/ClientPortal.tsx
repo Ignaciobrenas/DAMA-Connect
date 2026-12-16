@@ -27,7 +27,7 @@ interface ClientPortalProps {
 export const ClientPortal: React.FC<ClientPortalProps> = ({ onNavigatePrivacy }) => {
   const { t } = useLanguage();
   const { branding } = useBranding();
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const toast = useToast();
 
   const [companies, setCompanies] = useState<any[]>([]);
@@ -45,6 +45,10 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ onNavigatePrivacy })
   const [ticketSuccess, setTicketSuccess] = useState('');
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      setIsLoading(false);
+      return;
+    }
     apiRequest('/companies?limit=25').then((res) => {
       if (res.success && res.data) {
         setCompanies(res.data);
@@ -54,7 +58,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ onNavigatePrivacy })
       }
       setIsLoading(false);
     });
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (selectedCompanyId) {

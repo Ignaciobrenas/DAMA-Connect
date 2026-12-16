@@ -60,3 +60,11 @@ archive/
 android/app/build/
 android/.gradle/
 
+# Local test credentials (untracked)
+CREDENCIALES_PRUEBA.txt
+
+# Vercel local link metadata
+.vercel
+
+
+

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
-import { apiRequest } from '../../services/api';
+import { apiRequest, downloadFile } from '../../services/api';
 
 export const SystemSettings: React.FC = () => {
   const { t } = useLanguage();
@@ -50,28 +50,13 @@ export const SystemSettings: React.FC = () => {
   const handleExportBackup = async () => {
     setIsExporting(true);
     try {
-      const token = localStorage.getItem('dama_token') || sessionStorage.getItem('dama_token') || '';
-      const response = await fetch('/api/modules/export-backup', {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error('Error en la exportación del backup');
+      const ok = await downloadFile(
+        '/modules/export-backup',
+        `dama_crm_backup_${new Date().toISOString().slice(0, 10)}.json`
+      );
+      if (ok) {
+        toast.success('Copia de Seguridad Descargada', 'Se ha generado el archivo JSON con todos los datos corporativos.');
       }
-
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `dama_crm_backup_${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
-
-      toast.success('Copia de Seguridad Descargada', 'Se ha generado el archivo JSON con todos los datos corporativos.');
     } catch (err: any) {
       toast.error('Error al exportar', err.message || 'No se pudo generar la copia de seguridad.');
     } finally {
