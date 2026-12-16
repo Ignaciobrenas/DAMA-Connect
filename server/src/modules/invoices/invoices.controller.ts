@@ -336,7 +336,7 @@ export async function downloadInvoicePdf(req: Request, res: Response): Promise<v
             taxAmount: invoice.taxAmount,
             totalAmount: invoice.total,
             previousRecordHash: prevHash,
-            generationTimestamp: invoice.verifactuGeneratedAt || invoice.createdAt,
+            generatedAt: invoice.verifactuGeneratedAt || invoice.createdAt,
           });
 
           verifactuHash = invoice.verifactuHash || vfResult.hash;

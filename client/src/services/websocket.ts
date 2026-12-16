@@ -12,11 +12,8 @@ class WebSocketClient {
     }
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    // If running in development with Vite port 5173, point to backend on port 4001
-    let host = window.location.host;
-    if (window.location.port === '5173' || window.location.port === '5174') {
-      host = `${window.location.hostname}:4001`;
-    }
+    // Use current host so Vite dev proxy (/ws -> localhost:4000) and production reverse proxies work seamlessly
+    const host = window.location.host;
     const wsUrl = `${protocol}//${host}/ws`;
 
     try {
@@ -25,6 +22,11 @@ class WebSocketClient {
       this.ws.onopen = () => {
         this.isConnected = true;
         console.log('[WebSockets] Conectado a DAMA-CRM');
+        const token = localStorage.getItem('dama_token');
+        const tenantId = localStorage.getItem('dama_switch_tenant') || undefined;
+        if (token) {
+          this.send('auth:identify', { token, tenantId });
+        }
         this.emit('connection:change', { connected: true });
       };
 

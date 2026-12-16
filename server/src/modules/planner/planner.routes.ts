@@ -44,6 +44,7 @@ const router = Router();
 router.use(authMiddleware);
 
 // Boards
+router.get('/', requirePermission('projects', 'read'), getBoards);
 router.get('/boards', requirePermission('projects', 'read'), getBoards);
 router.get('/boards/:id', requirePermission('projects', 'read'), getBoardById);
 router.post('/boards', requirePermission('projects', 'create'), createBoard);
