@@ -24,14 +24,14 @@ const rootDir = path.resolve(__dirname, '..');
 
 async function run() {
   console.log('[1/3] Generando Prisma Client para PostgreSQL...');
-  execSync('npx --prefix server prisma generate --schema=prisma/schema.prisma', {
+  execSync('npx prisma generate --schema=server/prisma/schema.prisma', {
     cwd: rootDir,
     stdio: 'inherit',
     env,
   });
 
   console.log('[2/3] Sincronizando esquema completo en PostgreSQL (prisma db push)...');
-  execSync('npx --prefix server prisma db push --schema=prisma/schema.prisma --skip-generate', {
+  execSync('npx prisma db push --schema=server/prisma/schema.prisma --skip-generate', {
     cwd: rootDir,
     stdio: 'inherit',
     env,
