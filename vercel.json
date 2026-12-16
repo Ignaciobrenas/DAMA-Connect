@@ -1,7 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "npm install",
+  "regions": ["fra1"],
+  "installCommand": "npm install --include=dev",
   "buildCommand": "npm --prefix server run prisma:generate:pg && npm --prefix server run build && npm --prefix client run build",
   "outputDirectory": "client/dist",
   "functions": {
