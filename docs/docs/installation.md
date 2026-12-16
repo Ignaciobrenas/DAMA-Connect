@@ -34,30 +34,30 @@ docker compose up -d --build
 ## 💻 Opción 2: Instalación para Desarrollo Local
 
 ```bash
-# 1. Instalar dependencias en el Core
-cd core
+# 1. Instalar dependencias en raíz, servidor y cliente
 npm install
 
 # 2. Generar el cliente Prisma y poblar la base de datos demo
+cd server
 npx prisma generate
 npx prisma db push
-npx ts-node prisma/seed.ts
+npm run db:seed
 
-# 3. Iniciar el servidor backend en modo desarrollo
-npm run dev
-
-# 4. En otra consola, iniciar el cliente Frontend
-cd ../client
-npm install
+# 3. Arrancar Backend + Frontend simultáneamente desde la raíz
+cd ..
 npm run dev
 ```
+
+*(En Windows también puedes ejecutar directamente `start-dama.bat` para levantar servidor y cliente con un solo clic.)*
 
 ---
 
 ## 🔑 Credenciales Demo Iniciales
 
-| Rol | Correo Electrónico | Contraseña |
-| :--- | :--- | :--- |
-| **Administrador** | `admin@dama-crm.local` | `Admin1234!` |
-| **Ventas / Comercial** | `ventas@dama-crm.local` | `Ventas1234!` |
-| **Project Manager** | `pm@dama-crm.local` | `Pm1234!` |
+| Rol | Correo Electrónico | Contraseña | Acceso |
+| :--- | :--- | :--- | :--- |
+| **Demo Completo (Administrador)** | `demo@demo.com` | `demo` | Todos los módulos y permisos (`95/95` RBAC) |
+| **Administrador Principal** | `ignaciobrenas@gmail.com` | `1` | Acceso administrativo completo |
+| **Administrador (Seed clásico)** | `admin@dama-crm.local` | `Admin1234!` | Administrador de organización |
+| **Ventas / Comercial** | `ventas@dama-crm.local` | `Ventas1234!` | Pipeline, Contactos y Empresas |
+| **Project Manager** | `pm@dama-crm.local` | `Pm1234!` | Proyectos, Planner y Sprints |

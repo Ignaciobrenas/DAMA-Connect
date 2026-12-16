@@ -43,6 +43,12 @@ const config = {
           },
           {
             type: 'doc',
+            docId: 'visual-tour',
+            position: 'left',
+            label: 'Tour Visual',
+          },
+          {
+            type: 'doc',
             docId: 'api-reference',
             position: 'left',
             label: 'Referencia API',

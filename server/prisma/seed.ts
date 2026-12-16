@@ -143,7 +143,7 @@ async function main() {
 
   const resources = [
     'users', 'companies', 'contacts', 'deals', 'projects', 'tasks',
-    'invoices', 'quotes', 'inventory', 'workflows', 'omnichannel',
+    'invoices', 'quotes', 'inventory', 'workflows', 'omnichannel', 'integrations',
     'reports', 'tickets', 'expenses', 'employees', 'calendar', 'logistics', 'appointments'
   ];
   const actions = ['create', 'read', 'update', 'delete', 'manage'];
@@ -212,6 +212,20 @@ async function main() {
   const defaultPasswordHash = await bcrypt.hash('Dama2026!', 10);
   const passwordHashIgnacio = await bcrypt.hash('1', 10);
   const passwordHashAdmin = await bcrypt.hash('Admin1234!', 10);
+  const passwordHashDemo = await bcrypt.hash('demo', 10);
+
+  await prisma.user.create({
+    data: {
+      email: 'demo@demo.com',
+      passwordHash: passwordHashDemo,
+      name: 'Usuario Demo (Acceso Total)',
+      roleId: adminRole.id,
+      tenantId: 'master',
+      twoFactorEnabled: false,
+      isActive: true,
+      preferences: JSON.stringify({ onboardingCompleted: true }),
+    },
+  });
 
   const ignacioUser = await prisma.user.create({
     data: {

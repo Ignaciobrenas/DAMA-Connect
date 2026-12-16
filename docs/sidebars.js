@@ -2,6 +2,7 @@
 const sidebars = {
   tutorialSidebar: [
     'intro',
+    'visual-tour',
     'installation',
     'architecture',
     'multi-tenant-and-pymes-roadmap',
