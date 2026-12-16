@@ -1,10 +1,15 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { wsService } from '../../../services/websocket.service';
 import { config as appConfig } from '../../../config';
 import { IntegrationsConfig } from '../integrations.types';
 
-const INTEGRATIONS_FILE = path.join(__dirname, '..', '..', '..', '..', 'integrations.json');
+const BUNDLED_INTEGRATIONS_FILE = path.join(__dirname, '..', '..', '..', '..', 'integrations.json');
+const INTEGRATIONS_FILE =
+  process.env.VERCEL === '1'
+    ? path.join(os.tmpdir(), 'dama-integrations.json')
+    : BUNDLED_INTEGRATIONS_FILE;
 
 export const DEFAULT_INTEGRATIONS_CONFIG: IntegrationsConfig = {
   a3erp: {
@@ -213,8 +218,13 @@ export class IntegrationsConfigStore {
 
     let parsed: any = {};
     try {
-      if (fs.existsSync(INTEGRATIONS_FILE)) {
-        const raw = fs.readFileSync(INTEGRATIONS_FILE, 'utf-8');
+      const sourceFile = fs.existsSync(INTEGRATIONS_FILE)
+        ? INTEGRATIONS_FILE
+        : fs.existsSync(BUNDLED_INTEGRATIONS_FILE)
+        ? BUNDLED_INTEGRATIONS_FILE
+        : null;
+      if (sourceFile) {
+        const raw = fs.readFileSync(sourceFile, 'utf-8');
         parsed = JSON.parse(raw);
       }
     } catch {

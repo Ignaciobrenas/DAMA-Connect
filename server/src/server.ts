@@ -94,6 +94,8 @@ const allowedOriginPatterns = [
   /^http:\/\/127\.0\.0\.1(:\d+)?$/,
   /^chrome-extension:\/\//,
   /^moz-extension:\/\//,
+  /^https:\/\/([a-zA-Z0-9-]+\.)?vercel\.app$/,
+  /^https:\/\/([a-zA-Z0-9-]+\.)?onrender\.com$/,
   /\.damacrm\.com$/,
   /\.damacrm\.local$/,
   /\.dama\.com$/,
@@ -102,9 +104,12 @@ const allowedOriginPatterns = [
   /^https?:\/\/([a-zA-Z0-9-]+\.)?localhost(:\d+)?$/,
 ];
 
-const customOrigins = (process.env.ALLOWED_ORIGINS || '')
-  .split(',')
-  .map((o) => o.trim())
+const customOrigins = [
+  ...(process.env.ALLOWED_ORIGINS || '').split(','),
+  config.frontendUrl,
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+]
+  .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
 app.use(
@@ -259,10 +264,14 @@ app.get('/api/integraciones-de-terceros', getIntegracionesDeTerceros);
 app.use(errorHandler);
 
 const server = http.createServer(app);
-wsService.init(server);
+const isServerless = process.env.VERCEL === '1' || process.env.AWS_LAMBDA_FUNCTION_NAME !== undefined;
 
-// Start HTTP & WebSocket listener
-if (process.env.NODE_ENV !== 'test') {
+if (!isServerless) {
+  wsService.init(server);
+}
+
+// Start HTTP & WebSocket listener (skipped in tests and serverless runtimes like Vercel)
+if (process.env.NODE_ENV !== 'test' && !isServerless) {
   server.listen(config.port, () => {
     console.log(`
   ======================================================================

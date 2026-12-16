@@ -1,4 +1,5 @@
 import { promises as fs } from 'fs';
+import os from 'os';
 import path from 'path';
 import { prisma } from '../../../prisma';
 import { wsService } from '../../../services/websocket.service';
@@ -17,7 +18,10 @@ import {
 import { orchestratorService } from './orchestrator.service';
 import { outgoingWebhooksService } from './outgoing-webhooks.service';
 
-const SYNC_UPLOAD_ROOT = path.resolve(process.cwd(), 'uploads', 'sync');
+const SYNC_UPLOAD_ROOT =
+  process.env.VERCEL === '1'
+    ? path.resolve(os.tmpdir(), 'dama-uploads', 'sync')
+    : path.resolve(process.cwd(), 'uploads', 'sync');
 
 export interface CreateSyncTaskInput {
   name: string;
